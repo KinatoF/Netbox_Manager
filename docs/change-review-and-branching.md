@@ -1,0 +1,135 @@
+# Branching and Change Review
+
+This fork ships with two things layered on top of stock NetBox:
+
+1. **[`netbox-branching`](https://github.com/netboxlabs/netbox-branching)** — NetBox Labs'
+   official, open-source (source-available) plugin providing git-like branches for NetBox
+   data. It is installed as an ordinary pip package, unmodified, exactly as recommended by
+   its own documentation.
+2. **`change_review`** — an original plugin, developed in this repository
+   (`netbox-change-review/`), which adds a policy-driven review/approval workflow on top of
+   `netbox-branching`'s branches, and blocks merging a branch until it has been approved.
+   `change_review` is *not* NetBox Labs' proprietary "NetBox Change Management" product
+   (which is closed-source and only available under NetBox Cloud/Enterprise); it is a
+   clean-room implementation built only against `netbox-branching`'s public plugin
+   extension points. See [`netbox-change-review/README.md`](../netbox-change-review/README.md)
+   for details and the "Relationship to NetBox Labs' products" note.
+
+## Why two separate plugins?
+
+`netbox-branching`'s source is published under the **NetBox Limited Use License 1.0**,
+which permits installing and running it as a plugin against your own NetBox instance, but
+does **not** permit copying, modifying, or redistributing its source code (e.g. vendoring
+it into this fork), nor using it to build a competing product. Installing it unmodified via
+`pip`, as documented here, is the license-compliant way to use it. `change_review`, by
+contrast, is original code written for this repository and distributed under Apache-2.0.
+
+## 1. Install the plugins
+
+Create (or edit) `local_requirements.txt` in the repository root — this file is
+git-ignored by design (NetBox's own convention: see `upgrade.sh`), since its contents are
+deployment-specific:
+
+```text
+netboxlabs-netbox-branching==1.2.1
+-e ./netbox-change-review
+```
+
+Then, from your NetBox virtual environment:
+
+```bash
+pip install -r local_requirements.txt
+```
+
+(If you use `netbox-docker` instead, see
+[netbox-branching's own Docker notes](https://github.com/netboxlabs/netbox-branching/blob/main/docs/netbox-docker.md)
+for the equivalent `Dockerfile` approach — add both packages there instead.)
+
+## 2. Grant the database user schema-creation rights
+
+`netbox-branching` provisions one PostgreSQL schema per branch, so its database role needs
+`CREATE` on the database:
+
+```sql
+GRANT CREATE ON DATABASE netbox TO netbox;
+```
+
+(Replace `netbox`/`netbox` with your actual database name and role.)
+
+## 3. Configure NetBox
+
+In `netbox/netbox/configuration.py`, enable both plugins — **`netbox_branching` must come
+before `change_review`** in the list:
+
+```python
+PLUGINS = [
+    'netbox_branching',
+    'change_review',
+]
+```
+
+Also in `configuration.py`, define your database connection as `DATABASE` (singular, **not**
+`DATABASES` — NetBox refuses to start if both are set):
+
+```python
+DATABASE = {
+    'ENGINE': 'django.db.backends.postgresql',
+    'NAME': 'netbox',
+    'USER': 'netbox',
+    'PASSWORD': 'netbox',
+    'HOST': 'localhost',
+    'PORT': '',
+    'CONN_MAX_AGE': 300,
+}
+```
+
+Then create `netbox/netbox/local_settings.py` (also git-ignored) to wrap that connection
+with `netbox-branching`'s per-branch schema router:
+
+```python
+from netbox_branching.utilities import DynamicSchemaDict
+
+from .configuration import DATABASE
+
+DATABASES = DynamicSchemaDict({
+    'default': DATABASE,
+})
+
+DATABASE_ROUTERS = [
+    'netbox_branching.database.BranchAwareRouter',
+]
+```
+
+This mirrors the wiring documented directly by `netbox-branching`
+(see its [installation guide](https://github.com/netboxlabs/netbox-branching/blob/develop/docs/index.md)).
+
+## 4. Apply migrations
+
+```bash
+./manage.py migrate
+```
+
+This applies both `netbox_branching`'s and `change_review`'s migrations alongside core
+NetBox's. This has been verified end-to-end against a real PostgreSQL 16 database as part
+of developing this fork.
+
+## 5. Using it
+
+1. Create a branch as usual (via `netbox_branching`'s **Branches** page).
+2. Under **Change Review → Review Policies**, define at least one enabled policy with one
+   or more rules (a reviewer group + minimum approval count).
+3. Under **Change Review → Change Requests**, create a change request for your branch and
+   assign it the relevant policy/policies (leaving the field blank assigns all enabled
+   policies by default).
+4. Reviewers submit their review directly from the change request's page.
+5. Once the required approvals are met, the change request's status flips to **Approved**
+   and the branch becomes eligible to merge. Any new sync of upstream changes into the
+   branch, or a change to reviewers/policy, automatically re-evaluates this status.
+
+## Limitations
+
+* `netbox-branching`'s own limitations still apply (e.g. branches should be merged/removed
+  before a NetBox *minor* version upgrade — see its README).
+* `change_review` currently evaluates all of a change request's assigned, *enabled*
+  policies as required (i.e. every rule of every assigned policy must be satisfied — there
+  is no "any one of these policies" mode).

@@ -1,0 +1,127 @@
+{% extends 'generic/object.html' %}
+
+{% block content %}
+<div class="row">
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">Change Request</h5>
+      <div class="card-body">
+        <table class="table table-hover attr-table">
+          <tr>
+            <th scope="row">Branch</th>
+            <td><a href="{{ object.branch.get_absolute_url }}">{{ object.branch }}</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Status</th>
+            <td><span class="badge text-bg-{{ object.get_status_color }}">{{ object.get_status_display }}</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Created by</th>
+            <td>{{ object.created_by|default:"—" }}</td>
+          </tr>
+          <tr>
+            <th scope="row">Policies</th>
+            <td>
+              {% for policy in object.policies.all %}
+                <a href="{{ policy.get_absolute_url }}">{{ policy }}</a>{% if not forloop.last %}, {% endif %}
+              {% empty %}
+                <span class="text-muted">None assigned</span>
+              {% endfor %}
+            </td>
+          </tr>
+        </table>
+        {% if object.description %}
+          <h6>Description</h6>
+          <p>{{ object.description|linebreaksbr }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <h5 class="card-header">Policy Compliance</h5>
+      <div class="card-body">
+        {% if rule_results %}
+          <table class="table table-hover">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Reviewer group</th>
+                <th>Required</th>
+                <th>Approved</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for result in rule_results %}
+                <tr>
+                  <td><a href="{{ result.rule.policy.get_absolute_url }}">{{ result.rule.policy }}</a></td>
+                  <td>{{ result.rule.reviewer_group }}</td>
+                  <td>{{ result.required }}</td>
+                  <td>{{ result.approved }}</td>
+                  <td>
+                    {% if result.satisfied %}
+                      <span class="text-success"><i class="mdi mdi-check-bold"></i> Satisfied</span>
+                    {% else %}
+                      <span class="text-danger"><i class="mdi mdi-close-thick"></i> Not satisfied</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p class="text-muted">
+            No policy rules apply to this change request. It will remain in <strong>Needs review</strong>
+            until at least one enabled policy with rules is assigned to it.
+          </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">Submit a Review</h5>
+      <div class="card-body">
+        <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
+          {% csrf_token %}
+          {{ review_form.as_div }}
+          <button type="submit" class="btn btn-primary mt-2">Submit Review</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <h5 class="card-header">Reviews</h5>
+      <div class="card-body">
+        {% if reviews %}
+          <table class="table table-hover">
+            <thead>
+              <tr>
+                <th>Reviewer</th>
+                <th>Status</th>
+                <th>Comment</th>
+                <th>Submitted</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for review, is_current in reviews %}
+                <tr{% if not is_current %} class="text-muted"{% endif %}>
+                  <td>{{ review.reviewer }}</td>
+                  <td><span class="badge text-bg-{{ review.get_status_color }}">{{ review.get_status_display }}</span></td>
+                  <td>{{ review.comment|default:"—" }}</td>
+                  <td>{{ review.created }}</td>
+                  <td>{% if not is_current %}<span class="badge text-bg-secondary">Stale</span>{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p class="text-muted">No reviews have been submitted yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock content %}

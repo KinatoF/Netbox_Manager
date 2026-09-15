@@ -16,6 +16,13 @@
 
 NetBox exists to empower network engineers. Since its release in 2016, it has become the go-to solution for modeling and documenting network infrastructure for thousands of organizations worldwide. As a successor to legacy IPAM and DCIM applications, NetBox provides a cohesive, extensive, and accessible data model for all things networked. By providing a single robust user interface and programmable APIs for everything from cable maps to device configurations, NetBox serves as the central source of truth for the modern network.
 
+> **This fork.** This repository is a fork of upstream NetBox that adds git-like branching
+> (via the official [`netbox-branching`](https://github.com/netboxlabs/netbox-branching)
+> plugin, installed unmodified) plus an original, open-source change review/approval
+> workflow (`change_review`, in [`netbox-change-review/`](netbox-change-review/)) on top of
+> it. See [`docs/change-review-and-branching.md`](docs/change-review-and-branching.md) for
+> setup and usage.
+
 <p align="center">
   <a href="#netboxs-role">NetBox's Role</a> |
   <a href="#why-netbox">Why NetBox?</a> |

@@ -1,0 +1,26 @@
+<div class="card">
+  <h5 class="card-header">Change Request</h5>
+  <div class="card-body">
+    {% if change_request %}
+      <table class="table table-hover attr-table">
+        <tr>
+          <th scope="row">Title</th>
+          <td><a href="{{ change_request.get_absolute_url }}">{{ change_request.title }}</a></td>
+        </tr>
+        <tr>
+          <th scope="row">Status</th>
+          <td>
+            <span class="badge text-bg-{{ change_request.get_status_color }}">
+              {{ change_request.get_status_display }}
+            </span>
+          </td>
+        </tr>
+      </table>
+    {% else %}
+      <p class="text-muted">No change request has been created for this branch yet.</p>
+      <a href="{% url 'plugins:change_review:changerequest_add' %}?branch={{ branch.pk }}" class="btn btn-sm btn-primary">
+        <i class="mdi mdi-plus-thick"></i> Create Change Request
+      </a>
+    {% endif %}
+  </div>
+</div>

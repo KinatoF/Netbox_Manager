@@ -1,0 +1,64 @@
+{% extends 'generic/object.html' %}
+
+{% block content %}
+<div class="row">
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">Review Policy</h5>
+      <div class="card-body">
+        <table class="table table-hover attr-table">
+          <tr>
+            <th scope="row">Name</th>
+            <td>{{ object.name }}</td>
+          </tr>
+          <tr>
+            <th scope="row">Enabled</th>
+            <td>
+              {% if object.enabled %}
+                <span class="text-success"><i class="mdi mdi-check-bold"></i> Yes</span>
+              {% else %}
+                <span class="text-danger"><i class="mdi mdi-close-thick"></i> No</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Description</th>
+            <td>{{ object.description|default:"—" }}</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">Rules</h5>
+      <div class="card-body">
+        {% if rules %}
+          <table class="table table-hover">
+            <thead>
+              <tr>
+                <th>Reviewer group</th>
+                <th>Required approvals</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rule in rules %}
+                <tr>
+                  <td><a href="{{ rule.get_absolute_url }}">{{ rule.reviewer_group }}</a></td>
+                  <td>{{ rule.required_approvals }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p class="text-muted">This policy has no rules defined and will never be satisfied.</p>
+        {% endif %}
+        <a href="{% url 'plugins:change_review:reviewpolicyrule_add' %}?policy={{ object.pk }}" class="btn btn-sm btn-primary">
+          <i class="mdi mdi-plus-thick"></i> Add Rule
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock content %}
