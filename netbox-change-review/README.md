@@ -32,6 +32,35 @@ signal).
 * A branch **cannot be merged** until its change request is `Approved`. This is enforced
   via `netbox_branching.models.Branch.register_preaction_check()` — no core NetBox or
   netbox-branching code is modified.
+* Optionally, **`main` itself can be protected**: with `require_branch` enabled (off by
+  default), creating, changing, or deleting any branch-aware object is blocked unless a
+  branch is active, forcing all changes through a branch and a reviewed change request
+  before they can reach main. See "Protecting main" below.
+
+## Protecting main
+
+By default this plugin only gates *merging* a branch. To also require that changes be
+made *through* a branch in the first place — closer to a GitHub "protected branch" —
+enable `require_branch` in `PLUGINS_CONFIG`:
+
+```python
+PLUGINS_CONFIG = {
+    'change_review': {
+        'require_branch': True,
+        # Superusers bypass the restriction by default; set to False for strict
+        # enforcement with no exceptions.
+        'exempt_superusers': True,
+    },
+}
+```
+
+This is implemented as `change_review.middleware.RequireBranchMiddleware` (installed
+automatically via `PluginConfig.middleware`), which blocks create/change/delete requests
+- in both the UI and the REST API - against any model `netbox_branching` tracks
+(`netbox_branching.utilities.supports_branching()`) whenever no branch is active,
+redirecting the user (or, for API requests, returning a 403) with an explanatory message.
+It's off by default because it's a significant workflow change that existing deployments
+should opt into deliberately.
 
 ## Requirements
 

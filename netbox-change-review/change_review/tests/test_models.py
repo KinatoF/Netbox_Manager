@@ -1,8 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
-
 from netbox_branching.models import Branch
+
 from users.models import Group
 
 from ..choices import ChangeRequestStatusChoices, ReviewStatusChoices

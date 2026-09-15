@@ -19,7 +19,19 @@ class ChangeReviewConfig(PluginConfig):
         # If False, only branches WITH a change request are gated (unreviewed
         # branches without any change request may merge freely).
         'require_change_request': True,
+        # If True, creating, changing, or deleting a branch-aware object is blocked
+        # unless a branch is active - "main" becomes a protected branch, and all
+        # changes must be made in a branch and merged via a reviewed change request.
+        # Off by default: this is a significant workflow change that existing
+        # deployments should opt into deliberately.
+        'require_branch': False,
+        # If True (the default), superusers may bypass require_branch and edit main
+        # directly. Set to False for strict enforcement with no exceptions.
+        'exempt_superusers': True,
     }
+    middleware = [
+        'change_review.middleware.RequireBranchMiddleware',
+    ]
 
     def ready(self):
         super().ready()

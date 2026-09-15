@@ -8,6 +8,8 @@ for exactly this purpose.
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils.translation import gettext_lazy as _
 
+from netbox.plugins import get_plugin_config
+
 
 def _validate_merge(branch):
     from netbox_branching.utilities import BranchActionIndicator
@@ -17,9 +19,14 @@ def _validate_merge(branch):
     try:
         change_request = branch.change_request
     except ObjectDoesNotExist:
+        if not get_plugin_config('change_review', 'require_change_request'):
+            return BranchActionIndicator(True)
         return BranchActionIndicator(
             False,
-            _('This branch has no associated change request. Create one and obtain the required approvals before merging.'),
+            _(
+                'This branch has no associated change request. Create one and obtain '
+                'the required approvals before merging.'
+            ),
         )
 
     change_request.evaluate(save=True)

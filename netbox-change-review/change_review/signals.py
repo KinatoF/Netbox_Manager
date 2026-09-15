@@ -12,7 +12,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
-from .models import ChangeRequest, ChangeRequestReview, ReviewPolicyRule
+from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 User = get_user_model()
 
@@ -35,6 +35,14 @@ def handle_review_changed(instance, **kwargs):
 @receiver(post_delete, sender=ReviewPolicyRule)
 def handle_rule_changed(instance, **kwargs):
     for change_request in ChangeRequest.objects.filter(policies=instance.policy).distinct():
+        _reevaluate(change_request)
+
+
+@receiver(post_save, sender=ReviewPolicy)
+def handle_policy_changed(instance, **kwargs):
+    # Covers, in particular, a policy being enabled/disabled: change requests using it
+    # must be reevaluated immediately, not just the next time something else touches them.
+    for change_request in instance.change_requests.all():
         _reevaluate(change_request)
 
 

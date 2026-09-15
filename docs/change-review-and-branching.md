@@ -126,6 +126,37 @@ of developing this fork.
    and the branch becomes eligible to merge. Any new sync of upstream changes into the
    branch, or a change to reviewers/policy, automatically re-evaluates this status.
 
+## 6. Protecting main (optional)
+
+By default, users can still edit data directly without ever creating a branch. To make
+branching + review mandatory — a "protected main branch" — enable `require_branch` in
+`configuration.py`:
+
+```python
+PLUGINS_CONFIG = {
+    'change_review': {
+        'require_branch': True,
+        'exempt_superusers': True,  # set False for zero exceptions
+    },
+}
+```
+
+Once enabled, creating, changing, or deleting any object `netbox_branching` tracks is
+blocked - in the UI and the REST API alike - unless a branch is active, with a message
+directing the user to create or activate one first. See
+[`netbox-change-review/README.md`](../netbox-change-review/README.md#protecting-main)
+for how this is implemented.
+
+## Continuous integration
+
+[`.github/workflows/change-review-ci.yml`](../.github/workflows/change-review-ci.yml)
+lints (`ruff`) and tests (`manage.py test change_review`, Python 3.12 and 3.13) the plugin
+on every push/PR touching `netbox-change-review/`, using a dedicated test settings module,
+[`netbox/netbox/configuration_testing_change_review.py`](../netbox/netbox/configuration_testing_change_review.py),
+which enables both plugins against a real PostgreSQL service container (the netbox_branching
+schema-router wiring is written to `local_settings.py` by the workflow itself, per the
+`DATABASE`/`DATABASES` constraint described in step 3 above).
+
 ## Limitations
 
 * `netbox-branching`'s own limitations still apply (e.g. branches should be merged/removed
