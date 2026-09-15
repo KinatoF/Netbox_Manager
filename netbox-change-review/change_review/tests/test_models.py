@@ -104,9 +104,14 @@ class ChangeRequestEvaluationTestCase(TestCase):
         change_request.refresh_from_db()
         self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
 
-        # Simulate the branch receiving new changes from main after approval.
+        # Simulate the branch receiving new changes from main after approval. Branch.save()
+        # shields lifecycle fields like `last_sync` unless update_merge_sync_fields=True is
+        # passed (netbox_branching reserves writing them to its own sync/migrate/merge/revert
+        # methods), so that flag is required here to persist the change.
         self.branch.last_sync = timezone.now()
-        self.branch.save()
+        self.branch.save(update_merge_sync_fields=True)
+        # Refresh to drop the cached (pre-sync) `branch` relation before re-evaluating.
+        change_request.refresh_from_db()
         change_request.evaluate(save=True)
         change_request.refresh_from_db()
         self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW)
