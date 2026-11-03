@@ -29,7 +29,7 @@ classifiers = [
 requires-python = ">=3.12.0"
 
 dependencies = [
-    "netboxlabs-netbox-branching==1.2.1",
+    "netboxlabs-netbox-branching==1.2.3",
 ]
 
 [project.urls]

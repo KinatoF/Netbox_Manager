@@ -31,7 +31,7 @@ git-ignored by design (NetBox's own convention: see `upgrade.sh`), since its con
 deployment-specific:
 
 ```text
-netboxlabs-netbox-branching==1.2.1
+netboxlabs-netbox-branching==1.2.3
 -e ./netbox-change-review
 ```
 

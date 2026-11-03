@@ -72,7 +72,7 @@ should opt into deliberately.
 ## Installation
 
 ```bash
-pip install netboxlabs-netbox-branching==1.2.1
+pip install netboxlabs-netbox-branching==1.2.3
 pip install -e /path/to/netbox-change-review
 ```
 
