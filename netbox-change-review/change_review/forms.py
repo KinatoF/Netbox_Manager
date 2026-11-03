@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover - guarded for import-time tooling only
 
 from .choices import ReviewStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
+from .widgets import ReviewStatusRadioSelect
 
 __all__ = (
     'ChangeRequestFilterForm',
@@ -136,15 +137,18 @@ class ChangeRequestReviewForm(forms.ModelForm):
     A minimal form for submitting a single review against a change request. Rendered
     inline on the ChangeRequest detail page rather than as a standalone edit view.
     """
+    status = forms.ChoiceField(
+        choices=ReviewStatusChoices,
+        widget=ReviewStatusRadioSelect(),
+    )
+
     class Meta:
         model = ChangeRequestReview
         fields = ('status', 'comment')
         widgets = {
-            'status': forms.RadioSelect(),
             'comment': forms.Textarea(attrs={'rows': 3}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['status'].choices = ReviewStatusChoices
         self.fields['comment'].required = False
