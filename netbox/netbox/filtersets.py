@@ -18,7 +18,9 @@ from extras.models import CustomField, SavedFilter
 from users.filterset_mixins import OwnerFilterMixin
 from utilities import filters
 from utilities.constants import (
+    FILTER_ARRAY_BASED_LOOKUP_MAP,
     FILTER_CHAR_BASED_LOOKUP_MAP,
+    FILTER_EMPTY_LOOKUP_MAP,
     FILTER_NEGATION_LOOKUP_MAP,
     FILTER_NUMERIC_BASED_LOOKUP_MAP,
     FILTER_TAG_LOOKUP_MAP,
@@ -43,6 +45,12 @@ STANDARD_LOOKUPS = (
     'contains',
 )
 
+# Lookup expressions which take a boolean value
+BOOLEAN_LOOKUPS = (
+    'empty',
+    'isnull',
+)
+
 
 #
 # FilterSets
@@ -56,6 +64,9 @@ class BaseFilterSet(django_filters.FilterSet):
     FILTER_DEFAULTS.update({
         models.AutoField: {
             'filter_class': filters.MultiValueNumberFilter
+        },
+        models.BigIntegerField: {
+            'filter_class': filters.MultiValueBigNumberFilter
         },
         models.CharField: {
             'filter_class': filters.MultiValueCharFilter
@@ -171,13 +182,22 @@ class BaseFilterSet(django_filters.FilterSet):
             return FILTER_NEGATION_LOOKUP_MAP
 
         if isinstance(existing_filter, (
+            filters.MultiValueArrayFilter,
+        )):
+            # Must precede the char-based branch below, which would otherwise shadow this subclass
+            return FILTER_ARRAY_BASED_LOOKUP_MAP
+
+        if isinstance(existing_filter, (
             django_filters.filters.CharFilter,
             django_filters.ChoiceFilter,
             django_filters.MultipleChoiceFilter,
             filters.MultiValueCharFilter,
-            filters.MultiValueMACAddressFilter
         )):
             return FILTER_CHAR_BASED_LOOKUP_MAP
+
+        if isinstance(existing_filter, django_filters.BooleanFilter) and hasattr(existing_filter, 'custom_field'):
+            # A boolean custom field may hold no value at all, so it supports only the empty lookup
+            return FILTER_EMPTY_LOOKUP_MAP
 
         return None
 
@@ -206,7 +226,6 @@ class BaseFilterSet(django_filters.FilterSet):
         # Create new filters for each lookup expression in the map
         for lookup_name, lookup_expr in lookup_map.items():
             new_filter_name = f'{existing_filter_name}__{lookup_name}'
-            existing_filter_extra = deepcopy(existing_filter.extra)
 
             try:
                 if existing_filter_name in cls.declared_filters:
@@ -216,11 +235,14 @@ class BaseFilterSet(django_filters.FilterSet):
                     if field is None:
                         raise ValueError('Invalid field name/lookup on {}: {}'.format(existing_filter_name, field_name))
                     resolve_field(field, lookup_expr)  # Will raise FieldLookupError if the lookup is invalid
-                    filter_cls = type(existing_filter)
-                    if lookup_expr == 'empty':
+                    if lookup_expr in BOOLEAN_LOOKUPS:
+                        # Boolean lookups take a true/false value regardless of the declared filter's type. The
+                        # declared filter's extra kwargs (e.g. min_value, max_digits) don't apply to a BooleanFilter.
                         filter_cls = django_filters.BooleanFilter
-                        for param_to_remove in ('choices', 'null_value'):
-                            existing_filter_extra.pop(param_to_remove, None)
+                        existing_filter_extra = {}
+                    else:
+                        filter_cls = type(existing_filter)
+                        existing_filter_extra = deepcopy(existing_filter.extra)
                     new_filter = filter_cls(
                         field_name=field_name,
                         lookup_expr=lookup_expr,

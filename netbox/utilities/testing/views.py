@@ -3,6 +3,7 @@ import csv
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ObjectDoesNotExist
+from django.http import QueryDict
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -616,6 +617,37 @@ class ViewTestCases:
             for instance in self._get_queryset().order_by('-pk')[: self.bulk_create_count]:
                 self.assertInstanceEqual(instance, self.bulk_create_data, exclude=self.validation_excluded_fields)
 
+        def test_create_multiple_objects_addanother(self):
+            """The "Create & Add Another" redirect retains the parent the objects were created under."""
+            parent_fields = ('device', 'module', 'device_type', 'module_type', 'virtual_machine')
+            parents = {
+                field: getattr(value, 'pk', value) for field, value in self.bulk_create_data.items()
+                if field in parent_fields and value
+            }
+            if not parents:
+                self.skipTest("bulk_create_data declares no parent assignment")
+
+            # Assign non-constrained permission
+            obj_perm = ObjectPermission(
+                name='Test permission',
+                actions=['add'],
+            )
+            obj_perm.save()
+            obj_perm.users.add(self.user)
+            obj_perm.object_types.add(ObjectType.objects.get_for_model(self.model))
+
+            response = self.client.post(
+                path=self._get_url('add'),
+                data=post_data({**self.bulk_create_data, '_addanother': True}),
+            )
+            self.assertHttpStatus(response, 302)
+
+            path, _sep, query = response['Location'].partition('?')
+            self.assertEqual(path, self._get_url('add'))
+            params = QueryDict(query)
+            for field, value in parents.items():
+                self.assertEqual(params.getlist(field), [str(value)])
+
     class BulkImportObjectsViewTestCase(ModelViewTestCase):
         """
         Create multiple instances from imported data.
@@ -1014,7 +1046,7 @@ class ViewTestCases:
                 self.assertHttpStatus(self.client.post(self._get_url('bulk_delete'), data), 403)
 
         def test_bulk_delete_objects_with_permission(self):
-            pk_list = list(self._get_queryset().values_list('pk', flat=True))[:3]
+            pk_list = list(self._get_queryset().values_list('pk', flat=True)[:3])
             data = {
                 'pk': pk_list,
                 'confirm': True,
@@ -1051,7 +1083,7 @@ class ViewTestCases:
                         message=data['changelog_message'])
 
         def test_bulk_delete_objects_with_constrained_permission(self):
-            pk_list = self._get_queryset().values_list('pk', flat=True)
+            pk_list = list(self._get_queryset().values_list('pk', flat=True)[:3])
             data = {
                 'pk': pk_list,
                 'confirm': True,
@@ -1079,7 +1111,7 @@ class ViewTestCases:
 
             # Bulk delete permitted objects
             self.assertHttpStatus(self.client.post(self._get_url('bulk_delete'), data), 302)
-            self.assertEqual(self._get_queryset().count(), 0)
+            self.assertFalse(self._get_queryset().filter(pk__in=pk_list).exists())
 
     class BulkRenameObjectsViewTestCase(ModelViewTestCase):
         """

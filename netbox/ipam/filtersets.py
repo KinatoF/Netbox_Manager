@@ -1,7 +1,6 @@
 import django_filters
 import netaddr
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils.translation import gettext as _
 from drf_spectacular.types import OpenApiTypes
@@ -19,6 +18,7 @@ from netbox.filtersets import (
 )
 from tenancy.filtersets import ContactModelFilterSet, TenancyFilterSet
 from utilities.filters import (
+    MultiValueBigNumberFilter,
     MultiValueCharFilter,
     MultiValueContentTypeFilter,
     MultiValueNumberFilter,
@@ -31,6 +31,7 @@ from vpn.models import L2VPN
 from .choices import *
 from .models import *
 from .utils import normalize_port_mapping, port_mapping_q
+from .utils import parse_inet_addresses as utils_parse_inet_addresses
 
 __all__ = (
     'ASNFilterSet',
@@ -380,7 +381,7 @@ class PrefixFilterSet(PrimaryModelFilterSet, ScopedFilterSet, TenancyFilterSet, 
     )
     present_in_vrf_id = django_filters.ModelChoiceFilter(
         queryset=VRF.objects.all(),
-        method='filter_present_in_vrf',
+        method='filter_present_in_vrf_id',
         label=_('VRF')
     )
     present_in_vrf = django_filters.ModelChoiceFilter(
@@ -498,6 +499,11 @@ class PrefixFilterSet(PrimaryModelFilterSet, ScopedFilterSet, TenancyFilterSet, 
             Q(vrf__export_targets__in=vrf.import_targets.all())
         ).distinct()
 
+    # Distinct from filter_present_in_vrf() (which takes an RD) so that the VRF ID can be documented as int64
+    @extend_schema_field(OpenApiTypes.INT64)
+    def filter_present_in_vrf_id(self, queryset, name, vrf):
+        return self.filter_present_in_vrf(queryset, name, vrf)
+
 
 @register_filterset
 class IPRangeFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFilterSet):
@@ -579,10 +585,11 @@ class IPRangeFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFilt
             return queryset.none()
 
     def filter_address(self, queryset, name, value):
-        try:
-            return queryset.filter(**{f'{name}__net_in': value})
-        except ValidationError:
+        # Discard any invalid addresses. If none remain, return an empty queryset.
+        addresses = utils_parse_inet_addresses(value)
+        if not addresses:
             return queryset.none()
+        return queryset.filter(**{f'{name}__net_in': addresses})
 
     def search_by_parent(self, queryset, name, value):
         if not value:
@@ -638,7 +645,7 @@ class IPAddressFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFi
     )
     present_in_vrf_id = django_filters.ModelChoiceFilter(
         queryset=VRF.objects.all(),
-        method='filter_present_in_vrf',
+        method='filter_present_in_vrf_id',
         label=_('VRF')
     )
     present_in_vrf = django_filters.ModelChoiceFilter(
@@ -653,7 +660,7 @@ class IPAddressFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFi
         field_name='name',
         label=_('Device (name)'),
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_device',
         field_name='pk',
         label=_('Device (ID)'),
@@ -663,7 +670,7 @@ class IPAddressFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFi
         field_name='name',
         label=_('Virtual machine (name)'),
     )
-    virtual_machine_id = MultiValueNumberFilter(
+    virtual_machine_id = MultiValueBigNumberFilter(
         method='filter_virtual_machine',
         field_name='pk',
         label=_('Virtual machine (ID)'),
@@ -750,37 +757,19 @@ class IPAddressFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFi
                 return queryset.none()
         return queryset.filter(q)
 
+    # TODO: Remove in v5.0
     def parse_inet_addresses(self, value):
         """
-        Parse networks or IP addresses and cast to a format
-        acceptable by the Postgres inet type.
-
-        Skips invalid values.
+        Deprecated: Use ipam.utils.parse_inet_addresses() instead. Retained for backward compatibility.
         """
-        parsed = []
-        for addr in value:
-            if netaddr.valid_ipv4(addr) or netaddr.valid_ipv6(addr):
-                parsed.append(addr)
-                continue
-            try:
-                network = netaddr.IPNetwork(addr)
-                parsed.append(str(network))
-            except (AddrFormatError, ValueError):
-                continue
-        return parsed
+        return utils_parse_inet_addresses(value)
 
     def filter_address(self, queryset, name, value):
-        # Let's first parse the addresses passed
-        # as argument. If they are all invalid,
-        # we return an empty queryset
+        # Discard any invalid addresses. If none remain, return an empty queryset.
         value = self.parse_inet_addresses(value)
-        if len(value) == 0:
+        if not value:
             return queryset.none()
-
-        try:
-            return queryset.filter(address__net_in=value)
-        except ValidationError:
-            return queryset.none()
+        return queryset.filter(address__net_in=value)
 
     @extend_schema_field(OpenApiTypes.STR)
     def filter_present_in_vrf(self, queryset, name, vrf):
@@ -790,6 +779,11 @@ class IPAddressFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFi
             Q(vrf=vrf) |
             Q(vrf__export_targets__in=vrf.import_targets.all())
         ).distinct()
+
+    # Distinct from filter_present_in_vrf() (which takes an RD) so that the VRF ID can be documented as int64
+    @extend_schema_field(OpenApiTypes.INT64)
+    def filter_present_in_vrf_id(self, queryset, name, vrf):
+        return self.filter_present_in_vrf(queryset, name, vrf)
 
     def filter_device(self, queryset, name, value):
         devices = Device.objects.filter(**{'{}__in'.format(name): value})
@@ -865,7 +859,7 @@ class FHRPGroupFilterSet(PrimaryModelFilterSet):
             Q(name__icontains=value)
         )
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def filter_related_ip(self, queryset, name, value):
         """
         Filter by VRF & prefix of assigned IP addresses.
@@ -900,7 +894,7 @@ class FHRPGroupAssignmentFilterSet(ChangeLoggedModelFilterSet):
         field_name='name',
         label=_('Device (name)'),
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_device',
         field_name='pk',
         label=_('Device (ID)'),
@@ -910,7 +904,7 @@ class FHRPGroupAssignmentFilterSet(ChangeLoggedModelFilterSet):
         field_name='name',
         label=_('Virtual machine (name)'),
     )
-    virtual_machine_id = MultiValueNumberFilter(
+    virtual_machine_id = MultiValueBigNumberFilter(
         method='filter_virtual_machine',
         field_name='pk',
         label=_('Virtual machine (ID)'),
@@ -946,28 +940,28 @@ class FHRPGroupAssignmentFilterSet(ChangeLoggedModelFilterSet):
 @register_filterset
 class VLANGroupFilterSet(OrganizationalModelFilterSet, TenancyFilterSet):
     scope_type = MultiValueContentTypeFilter()
-    region = MultiValueNumberFilter(
+    region = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    site_group = MultiValueNumberFilter(
+    site_group = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    site = MultiValueNumberFilter(
+    site = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    location = MultiValueNumberFilter(
+    location = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    rack_group = MultiValueNumberFilter(
+    rack_group = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    rack = MultiValueNumberFilter(
+    rack = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    cluster_group = MultiValueNumberFilter(
+    cluster_group = MultiValueBigNumberFilter(
         method='filter_scope'
     )
-    cluster = MultiValueNumberFilter(
+    cluster = MultiValueBigNumberFilter(
         method='filter_scope'
     )
     contains_vid = django_filters.NumberFilter(
@@ -1035,6 +1029,17 @@ class VLANFilterSet(PrimaryModelFilterSet, TenancyFilterSet):
         distinct=False,
         to_field_name='slug',
         label=_('Site (slug)'),
+    )
+    related_to_site = django_filters.ModelMultipleChoiceFilter(
+        queryset=Site.objects.all(),
+        method='filter_related_to_site',
+        label=_('Related to site (ID)'),
+    )
+    # get_additional_lookups() skips filters with a method.
+    related_to_site__n = django_filters.ModelMultipleChoiceFilter(
+        queryset=Site.objects.all(),
+        method='filter_related_to_site_negated',
+        label=_('Related to site (ID)'),
     )
     group_id = django_filters.ModelMultipleChoiceFilter(
         queryset=VLANGroup.objects.all(),
@@ -1130,23 +1135,35 @@ class VLANFilterSet(PrimaryModelFilterSet, TenancyFilterSet):
             pass
         return queryset.filter(qs_filter)
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def get_for_site(self, queryset, name, value):
         return queryset.get_for_site(value)
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def get_for_site_group(self, queryset, name, value):
         return queryset.get_for_site_group(value)
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def get_for_device(self, queryset, name, value):
         return queryset.get_for_device(value)
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def get_for_virtualmachine(self, queryset, name, value):
         return queryset.get_for_virtualmachine(value)
 
-    @extend_schema_field(OpenApiTypes.INT)
+    @extend_schema_field(OpenApiTypes.INT64)
+    def filter_related_to_site(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.get_related_to_sites(value)
+
+    @extend_schema_field(OpenApiTypes.INT64)
+    def filter_related_to_site_negated(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.get_related_to_sites(value, negate=True)
+
+    @extend_schema_field(OpenApiTypes.INT64)
     def filter_interface_id(self, queryset, name, value):
         if value is None:
             return queryset.none()
@@ -1154,7 +1171,7 @@ class VLANFilterSet(PrimaryModelFilterSet, TenancyFilterSet):
         untagged = queryset.filter(interfaces_as_untagged=value)
         return queryset.filter(pk__in=tagged.union(untagged).values('pk'))
 
-    @extend_schema_field(OpenApiTypes.INT)
+    @extend_schema_field(OpenApiTypes.INT64)
     def filter_vminterface_id(self, queryset, name, value):
         if value is None:
             return queryset.none()
@@ -1373,7 +1390,7 @@ class ServiceFilterSet(ServicePortMappingFilterMixin, ContactModelFilterSet, Pri
         field_name='name',
         label=_('Device (name)'),
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_device',
         field_name='pk',
         label=_('Device (ID)'),
@@ -1383,7 +1400,7 @@ class ServiceFilterSet(ServicePortMappingFilterMixin, ContactModelFilterSet, Pri
         field_name='name',
         label=_('Virtual machine (name)'),
     )
-    virtual_machine_id = MultiValueNumberFilter(
+    virtual_machine_id = MultiValueBigNumberFilter(
         method='filter_virtual_machine',
         field_name='pk',
         label=_('Virtual machine (ID)'),
@@ -1393,7 +1410,7 @@ class ServiceFilterSet(ServicePortMappingFilterMixin, ContactModelFilterSet, Pri
         field_name='name',
         label=_('FHRP Group (name)'),
     )
-    fhrpgroup_id = MultiValueNumberFilter(
+    fhrpgroup_id = MultiValueBigNumberFilter(
         method='filter_fhrp_group',
         field_name='pk',
         label=_('FHRP Group (ID)'),

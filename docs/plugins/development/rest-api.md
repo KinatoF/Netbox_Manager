@@ -27,6 +27,8 @@ Serializers are responsible for converting Python objects to JSON data suitable 
 
 The default nested representation of an object is defined by the `brief_fields` attributes under the serializer's `Meta` class. (Older versions of NetBox required the definition of a separate nested serializer.)
 
+When a serializer is used with `nested=True`, it resolves its input to an existing object and does not run its validators or `validate()` method.
+
 In addition to the base NetBoxModelSerializer class, the following serializer classes are also available for subclasses of standard base models.
 
 | Model Class           | Serializer Class                                       |
@@ -74,6 +76,21 @@ class MyModelViewSet(NetBoxModelViewSet):
     queryset = MyModel.objects.all()
     serializer_class = MyModelSerializer
 ```
+
+### Background Processing
+
+Viewsets derived from `NetBoxModelViewSet` accept `?background=true` on bulk write requests, which defers the write to a background job and returns `HTTP 202 Accepted`. The job's result, including the serialized response body, is stored on the job record and is readable by any user permitted to view jobs.
+
+If a viewset's response can contain a value that must not be retained, such as a secret returned only at creation time, disable background processing for that endpoint:
+
+```python
+class MyModelViewSet(NetBoxModelViewSet):
+    queryset = MyModel.objects.all()
+    serializer_class = MyModelSerializer
+    background_enabled = False
+```
+
+A bulk write to that endpoint with `background=true` is then rejected with an `HTTP 400` response.
 
 ## Routers
 

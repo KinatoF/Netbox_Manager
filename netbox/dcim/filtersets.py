@@ -31,7 +31,7 @@ from utilities.filters import (
     MultiValueCharFilter,
     MultiValueContentTypeFilter,
     MultiValueMACAddressFilter,
-    MultiValueNumberFilter,
+    MultiValueTimeZoneFilter,
     MultiValueWWNFilter,
     NumericArrayFilter,
     TreeNodeMultipleChoiceFilter,
@@ -217,7 +217,7 @@ class SiteFilterSet(PrimaryModelFilterSet, TenancyFilterSet, ContactModelFilterS
         queryset=ASN.objects.all(),
         label=_('AS (ID)'),
     )
-    time_zone = MultiValueCharFilter()
+    time_zone = MultiValueTimeZoneFilter()
 
     class Meta:
         model = Site
@@ -623,7 +623,9 @@ class RackReservationFilterSet(PrimaryModelFilterSet, TenancyFilterSet):
     )
     unit = NumericArrayFilter(
         field_name='units',
-        lookup_expr='contains'
+        lookup_expr='contains',
+        min_value=0,
+        max_value=32767
     )
     unit_count_min = django_filters.NumberFilter(
         field_name='unit_count',
@@ -1166,7 +1168,6 @@ class FrontPortTemplateFilterSet(ChangeLoggedModelFilterSet, ModularDeviceTypeCo
     rear_port_id = django_filters.ModelMultipleChoiceFilter(
         field_name='mappings__rear_port',
         queryset=RearPortTemplate.objects.all(),
-        to_field_name='rear_port',
         label=_('Rear port (ID)'),
     )
 
@@ -1184,8 +1185,7 @@ class RearPortTemplateFilterSet(ChangeLoggedModelFilterSet, ModularDeviceTypeCom
     )
     front_port_id = django_filters.ModelMultipleChoiceFilter(
         field_name='mappings__front_port',
-        queryset=FrontPort.objects.all(),
-        to_field_name='front_port',
+        queryset=FrontPortTemplate.objects.all(),
         label=_('Front port (ID)'),
     )
 
@@ -1255,7 +1255,7 @@ class InventoryItemTemplateFilterSet(ChangeLoggedModelFilterSet, DeviceTypeCompo
         label=_('Role (slug)'),
     )
     component_type = MultiValueContentTypeFilter()
-    component_id = MultiValueNumberFilter()
+    component_id = MultiValueBigNumberFilter()
 
     class Meta:
         model = InventoryItemTemplate
@@ -1364,7 +1364,7 @@ class PlatformFilterSet(NestedGroupModelFilterSet):
         model = Platform
         fields = ('id', 'name', 'slug', 'description')
 
-    @extend_schema_field(OpenApiTypes.STR)
+    @extend_schema_field(OpenApiTypes.INT64)
     def get_for_device_type(self, queryset, name, value):
         """
         Return all Platforms available for a specific manufacturer based on device type and Platforms not assigned any
@@ -2240,7 +2240,7 @@ class MACAddressFilterSet(PrimaryModelFilterSet):
         field_name='name',
         label=_('Device (name)'),
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_device',
         field_name='pk',
         label=_('Device (ID)'),
@@ -2250,7 +2250,7 @@ class MACAddressFilterSet(PrimaryModelFilterSet):
         field_name='name',
         label=_('Virtual machine (name)'),
     )
-    virtual_machine_id = MultiValueNumberFilter(
+    virtual_machine_id = MultiValueBigNumberFilter(
         method='filter_virtual_machine',
         field_name='pk',
         label=_('Virtual machine (ID)'),
@@ -2349,12 +2349,14 @@ class CommonInterfaceFilterSet(django_filters.FilterSet):
         distinct=False,
         label=_('802.1Q Mode')
     )
-    vlan_id = django_filters.CharFilter(
+    vlan_id = django_filters.NumberFilter(
         method='filter_vlan_id',
+        decimal_places=0,
         label=_('Assigned VLAN')
     )
-    vlan = django_filters.CharFilter(
+    vlan = django_filters.NumberFilter(
         method='filter_vlan',
+        decimal_places=0,
         label=_('Assigned VID')
     )
     vrf_id = django_filters.ModelMultipleChoiceFilter(
@@ -2395,25 +2397,25 @@ class CommonInterfaceFilterSet(django_filters.FilterSet):
         label=_('VLAN Translation Policy'),
     )
 
+    @extend_schema_field(OpenApiTypes.INT64)
     def filter_vlan_id(self, queryset, name, value):
-        value = value.strip()
-        if not value:
-            return queryset
-        return queryset.filter(
-            Q(untagged_vlan_id=value) |
-            Q(tagged_vlans=value) |
-            Q(qinq_svlan=value)
-        )
+        return self._filter_assigned_vlan(queryset, 'id', value)
 
     def filter_vlan(self, queryset, name, value):
-        value = value.strip()
-        if not value:
-            return queryset
+        return self._filter_assigned_vlan(queryset, 'vid', value)
+
+    @staticmethod
+    def _filter_assigned_vlan(queryset, field, value):
+        """
+        Filter by any assigned VLAN (untagged, tagged, or Q-in-Q SVLAN) matching the given integer value on the
+        specified VLAN field.
+        """
+        value = int(value)
         return queryset.filter(
-            Q(untagged_vlan_id__vid=value) |
-            Q(tagged_vlans__vid=value) |
-            Q(qinq_svlan__vid=value)
-        )
+            Q(**{f'untagged_vlan__{field}': value}) |
+            Q(**{f'tagged_vlans__{field}': value}) |
+            Q(**{f'qinq_svlan__{field}': value})
+        ).distinct()
 
 
 @register_filterset
@@ -2428,7 +2430,7 @@ class InterfaceFilterSet(
         field_name='name',
         label=_('Virtual Chassis Interfaces for Device when device is master')
     )
-    virtual_chassis_member_or_master_id = MultiValueNumberFilter(
+    virtual_chassis_member_or_master_id = MultiValueBigNumberFilter(
         method='filter_virtual_chassis_member_or_master',
         field_name='pk',
         label=_('Virtual Chassis Interfaces for Device when device is master (ID)')
@@ -2438,7 +2440,7 @@ class InterfaceFilterSet(
         field_name='name',
         label=_('Virtual Chassis Interfaces for Device')
     )
-    virtual_chassis_member_id = MultiValueNumberFilter(
+    virtual_chassis_member_id = MultiValueBigNumberFilter(
         method='filter_virtual_chassis_member',
         field_name='pk',
         label=_('Virtual Chassis Interfaces for Device (ID)')
@@ -2602,7 +2604,6 @@ class FrontPortFilterSet(ModularDeviceComponentFilterSet, CabledObjectFilterSet)
     rear_port_id = django_filters.ModelMultipleChoiceFilter(
         field_name='mappings__rear_port',
         queryset=RearPort.objects.all(),
-        to_field_name='rear_port',
         label=_('Rear port (ID)'),
     )
 
@@ -2624,7 +2625,6 @@ class RearPortFilterSet(ModularDeviceComponentFilterSet, CabledObjectFilterSet):
     front_port_id = django_filters.ModelMultipleChoiceFilter(
         field_name='mappings__front_port',
         queryset=FrontPort.objects.all(),
-        to_field_name='front_port',
         label=_('Front port (ID)'),
     )
 
@@ -2645,7 +2645,7 @@ class ModuleBayFilterSet(ModularDeviceComponentFilterSet):
     )
     installed_module_id = django_filters.ModelMultipleChoiceFilter(
         field_name='installed_module',
-        queryset=ModuleBay.objects.all(),
+        queryset=Module.objects.all(),
         label=_('Installed module (ID)'),
     )
     module_bay_type_id = django_filters.ModelMultipleChoiceFilter(
@@ -2719,7 +2719,7 @@ class InventoryItemFilterSet(DeviceComponentFilterSet):
         label=_('Role (slug)'),
     )
     component_type = MultiValueContentTypeFilter()
-    component_id = MultiValueNumberFilter()
+    component_id = MultiValueBigNumberFilter()
     serial = MultiValueCharFilter(
         lookup_expr='iexact'
     )
@@ -2859,14 +2859,14 @@ class CableFilterSet(TenancyFilterSet, PrimaryModelFilterSet):
     termination_a_type = MultiValueContentTypeFilter(
         field_name='terminations__termination_type'
     )
-    termination_a_id = MultiValueNumberFilter(
+    termination_a_id = MultiValueBigNumberFilter(
         method='filter_by_cable_end_a',
         field_name='terminations__termination_id'
     )
     termination_b_type = MultiValueContentTypeFilter(
         field_name='terminations__termination_type'
     )
-    termination_b_id = MultiValueNumberFilter(
+    termination_b_id = MultiValueBigNumberFilter(
         method='filter_by_cable_end_b',
         field_name='terminations__termination_id'
     )
@@ -2900,14 +2900,14 @@ class CableFilterSet(TenancyFilterSet, PrimaryModelFilterSet):
         choices=ColorChoices,
         distinct=False,
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_by_termination'
     )
     device = MultiValueCharFilter(
         method='filter_by_termination',
         field_name='device__name'
     )
-    rack_id = MultiValueNumberFilter(
+    rack_id = MultiValueBigNumberFilter(
         method='filter_by_termination',
         field_name='rack_id'
     )
@@ -2915,7 +2915,7 @@ class CableFilterSet(TenancyFilterSet, PrimaryModelFilterSet):
         method='filter_by_termination',
         field_name='rack__name'
     )
-    location_id = MultiValueNumberFilter(
+    location_id = MultiValueBigNumberFilter(
         method='filter_by_termination',
         field_name='location_id'
     )
@@ -2923,7 +2923,7 @@ class CableFilterSet(TenancyFilterSet, PrimaryModelFilterSet):
         method='filter_by_termination',
         field_name='location__name'
     )
-    site_id = MultiValueNumberFilter(
+    site_id = MultiValueBigNumberFilter(
         method='filter_by_termination',
         field_name='site_id'
     )
@@ -2933,31 +2933,31 @@ class CableFilterSet(TenancyFilterSet, PrimaryModelFilterSet):
     )
 
     # Termination object filters
-    consoleport_id = MultiValueNumberFilter(
+    consoleport_id = MultiValueBigNumberFilter(
         method='filter_by_consoleport'
     )
-    consoleserverport_id = MultiValueNumberFilter(
+    consoleserverport_id = MultiValueBigNumberFilter(
         method='filter_by_consoleserverport'
     )
-    powerport_id = MultiValueNumberFilter(
+    powerport_id = MultiValueBigNumberFilter(
         method='filter_by_powerport'
     )
-    poweroutlet_id = MultiValueNumberFilter(
+    poweroutlet_id = MultiValueBigNumberFilter(
         method='filter_by_poweroutlet'
     )
-    interface_id = MultiValueNumberFilter(
+    interface_id = MultiValueBigNumberFilter(
         method='filter_by_interface'
     )
-    frontport_id = MultiValueNumberFilter(
+    frontport_id = MultiValueBigNumberFilter(
         method='filter_by_frontport'
     )
-    rearport_id = MultiValueNumberFilter(
+    rearport_id = MultiValueBigNumberFilter(
         method='filter_by_rearport'
     )
-    powerfeed_id = MultiValueNumberFilter(
+    powerfeed_id = MultiValueBigNumberFilter(
         method='filter_by_powerfeed'
     )
-    circuittermination_id = MultiValueNumberFilter(
+    circuittermination_id = MultiValueBigNumberFilter(
         method='filter_by_circuittermination'
     )
 
@@ -3050,31 +3050,31 @@ class CableTerminationFilterSet(ChangeLoggedModelFilterSet):
     termination_type = MultiValueContentTypeFilter()
 
     # Termination object filters
-    consoleport_id = MultiValueNumberFilter(
+    consoleport_id = MultiValueBigNumberFilter(
         method='filter_by_consoleport'
     )
-    consoleserverport_id = MultiValueNumberFilter(
+    consoleserverport_id = MultiValueBigNumberFilter(
         method='filter_by_consoleserverport'
     )
-    powerport_id = MultiValueNumberFilter(
+    powerport_id = MultiValueBigNumberFilter(
         method='filter_by_powerport'
     )
-    poweroutlet_id = MultiValueNumberFilter(
+    poweroutlet_id = MultiValueBigNumberFilter(
         method='filter_by_poweroutlet'
     )
-    interface_id = MultiValueNumberFilter(
+    interface_id = MultiValueBigNumberFilter(
         method='filter_by_interface'
     )
-    frontport_id = MultiValueNumberFilter(
+    frontport_id = MultiValueBigNumberFilter(
         method='filter_by_frontport'
     )
-    rearport_id = MultiValueNumberFilter(
+    rearport_id = MultiValueBigNumberFilter(
         method='filter_by_rearport'
     )
-    powerfeed_id = MultiValueNumberFilter(
+    powerfeed_id = MultiValueBigNumberFilter(
         method='filter_by_powerfeed'
     )
-    circuittermination_id = MultiValueNumberFilter(
+    circuittermination_id = MultiValueBigNumberFilter(
         method='filter_by_circuittermination'
     )
 
@@ -3215,6 +3215,19 @@ class PowerFeedFilterSet(PrimaryModelFilterSet, CabledObjectFilterSet, PathEndpo
         distinct=False,
         to_field_name='slug',
         label=_('Site name (slug)'),
+    )
+    location_id = TreeNodeMultipleChoiceFilter(
+        queryset=Location.objects.all(),
+        field_name='power_panel__location',
+        lookup_expr='in',
+        label=_('Location (ID)'),
+    )
+    location = TreeNodeMultipleChoiceFilter(
+        queryset=Location.objects.all(),
+        field_name='power_panel__location',
+        lookup_expr='in',
+        to_field_name='slug',
+        label=_('Location (slug)'),
     )
     power_panel_id = django_filters.ModelMultipleChoiceFilter(
         queryset=PowerPanel.objects.all(),
@@ -3428,7 +3441,7 @@ class ConnectionFilterSet(BaseFilterSet):
         method='search',
         label=_('Search'),
     )
-    site_id = MultiValueNumberFilter(
+    site_id = MultiValueBigNumberFilter(
         method='filter_connections',
         field_name='device__site_id'
     )
@@ -3436,7 +3449,7 @@ class ConnectionFilterSet(BaseFilterSet):
         method='filter_connections',
         field_name='device__site__slug'
     )
-    device_id = MultiValueNumberFilter(
+    device_id = MultiValueBigNumberFilter(
         method='filter_connections',
         field_name='device_id'
     )

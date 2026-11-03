@@ -1,12 +1,16 @@
+import django_tables2 as tables
 from django.contrib.auth.models import AnonymousUser
 from django.template import Context, Template
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings, tag
+from django.utils.html import strip_tags
 
 from core.models import ObjectType
 from dcim.models import Device, Site
 from dcim.tables import DeviceTable
 from extras.choices import CustomFieldChoiceColorChoices, CustomFieldTypeChoices
 from extras.models import CustomField, CustomFieldChoiceSet
+from ipam.models import ASN
+from ipam.tables import ASNTable
 from netbox.tables import NetBoxTable, columns
 from utilities.testing import create_tags, create_test_device, create_test_user
 
@@ -81,6 +85,13 @@ class BaseTableTestCase(TestCase):
         prefetch_lookups = table.data.data._prefetch_related_lookups
         self.assertIn('rack', prefetch_lookups)
         self.assertIn('site__region', prefetch_lookups)
+
+    @tag('regression')  # Ref: #23350
+    def test_prefetch_through_reverse_many_to_many(self):
+        """An accessor through a reverse many-to-many relation is prefetched along its full path."""
+        table = ASNTable(ASN.objects.all(), extra_columns=[('site_regions', tables.Column(accessor='sites__region'))])
+        table._apply_prefetching(columns=['site_regions'])
+        self.assertEqual(table.data.data._prefetch_related_lookups, ('sites__region',))
 
     def test_configure_anonymous_user_with_ordering(self):
         """
@@ -258,3 +269,17 @@ class CustomFieldColumnTestCase(TestCase):
         # so the value has no scheme and is rendered as a link as-is.
         rendered = self._render_url('javascript%3Aalert(1)')
         self.assertEqual(rendered, '<a href="javascript%3Aalert(1)">javascript%3Aalert(1)</a>')
+
+    # A datetime custom field value must be rendered in the configured local time zone, consistent
+    # with the object's detail view (fixes #23227).
+
+    @override_settings(TIME_ZONE='Europe/Vienna')
+    def test_datetime_rendered_in_local_time_zone(self):
+        customfield = CustomField(name='datetime_field', type=CustomFieldTypeChoices.TYPE_DATETIME)
+        rendered = columns.CustomFieldColumn(customfield).render('2026-09-22T08:59:10+00:00')
+        self.assertEqual(strip_tags(rendered), '2026-09-22 10:59:10')
+
+    def test_datetime_unparseable_value_rendered_as_is(self):
+        customfield = CustomField(name='datetime_field', type=CustomFieldTypeChoices.TYPE_DATETIME)
+        rendered = columns.CustomFieldColumn(customfield).render('22/09/2026 08:59')
+        self.assertEqual(rendered, '22/09/2026 08:59')

@@ -370,10 +370,14 @@ class CircuitTestCase(TestCase, ChangeLoggedFilterSetTestMixin):
         provider_accounts = ProviderAccount.objects.all()[:2]
         params = {'provider_account_id': [provider_accounts[0].pk, provider_accounts[1].pk]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 4)
+        params = {'provider_account': [provider_accounts[0].account, provider_accounts[1].account]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 4)
 
     def test_provider_network(self):
         provider_networks = ProviderNetwork.objects.all()[:2]
         params = {'provider_network_id': [provider_networks[0].pk, provider_networks[1].pk]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'provider_network': [provider_networks[0].name, provider_networks[1].name]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
 
     def test_type(self):
@@ -595,6 +599,16 @@ class CircuitTerminationTestCase(TestCase, ChangeLoggedFilterSetTestMixin):
         provider_networks = ProviderNetwork.objects.all()[:2]
         params = {'provider_network_id': [provider_networks[0].pk, provider_networks[1].pk]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 3)
+        params = {'provider_network': [provider_networks[0].name]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'provider_network': [provider_networks[0].name, provider_networks[1].name]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 3)
+
+    def test_provider_network_shared_name(self):
+        """A name shared by networks of two providers matches both networks."""
+        ProviderNetwork.objects.filter(name='Provider Network 2').update(name='Provider Network 1')
+        params = {'provider_network': ['Provider Network 1']}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 3)
 
     def test_cabled(self):
         params = {'cabled': True}
@@ -758,6 +772,33 @@ class CircuitGroupAssignmentTestCase(TestCase, ChangeLoggedFilterSetTestMixin):
             ),
         )
         CircuitGroupAssignment.objects.bulk_create(assignments)
+
+    def test_q(self):
+        """Search by circuit CID, virtual circuit CID or group name."""
+        params = {'q': 'Circuit 1'}  # Also matches Virtual Circuit 1
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'q': 'Virtual Circuit 1'}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 1)
+        params = {'q': 'Group 1'}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'q': 'foobar'}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 0)
+
+    def test_q_member_type(self):
+        """A CID match is limited to its member type, so a matching ID of another type is excluded."""
+        virtual_circuit = VirtualCircuit.objects.get(cid='Virtual Circuit 1')
+        circuit_type = ContentType.objects.get_for_model(Circuit)
+        virtual_circuit_type = ContentType.objects.get_for_model(VirtualCircuit)
+        expected = self.queryset.get(member_type=virtual_circuit_type, member_id=virtual_circuit.pk)
+
+        # A circuit assignment sharing the virtual circuit's object ID must not match
+        group = CircuitGroup.objects.create(name='Circuit Group 4', slug='circuit-group-4')
+        CircuitGroupAssignment.objects.create(
+            group=group, member_type=circuit_type, member_id=virtual_circuit.pk
+        )
+
+        params = {'q': 'Virtual Circuit 1'}
+        self.assertEqual(list(self.filterset(params, self.queryset).qs), [expected])
 
     def test_group(self):
         groups = CircuitGroup.objects.all()[:2]
@@ -1028,10 +1069,14 @@ class VirtualCircuitTestCase(TestCase, ChangeLoggedFilterSetTestMixin):
         provider_accounts = ProviderAccount.objects.all()[:2]
         params = {'provider_account_id': [provider_accounts[0].pk, provider_accounts[1].pk]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'provider_account': [provider_accounts[0].account, provider_accounts[1].account]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
 
     def test_provider_network(self):
         provider_networks = ProviderNetwork.objects.all()[:2]
         params = {'provider_network_id': [provider_networks[0].pk, provider_networks[1].pk]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+        params = {'provider_network': [provider_networks[0].name, provider_networks[1].name]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
 
     def test_type(self):
@@ -1227,6 +1272,8 @@ class VirtualCircuitTerminationTestCase(TestCase, ChangeLoggedFilterSetTestMixin
     def test_provider_network(self):
         provider_networks = ProviderNetwork.objects.all()[:2]
         params = {'provider_network_id': [provider_networks[0].pk, provider_networks[1].pk]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 4)
+        params = {'provider_network': [provider_networks[0].name, provider_networks[1].name]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 4)
 
     def test_provider_account(self):

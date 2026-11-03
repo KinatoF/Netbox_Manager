@@ -1,21 +1,37 @@
+import hashlib
 import uuid
+from unittest.mock import patch
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS
+from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.backends.postgresql.psycopg_any import NumericRange
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings, tag
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.timezone import now
 from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.settings import api_settings
+from rest_framework.test import APIClient
 
-from dcim.api.serializers import RackSerializer
-from dcim.models import Device, Site
-from netbox.api.exceptions import QuerySetNotOrdered
+from core.models import DataFile, DataSource, ObjectType
+from dcim.api.serializers import InterfaceSerializer, RackSerializer
+from dcim.api.views import SiteViewSet
+from dcim.models import Device, Rack, Site
+from extras.models import ExportTemplate
+from ipam.api.serializers import RouteTargetSerializer, VRFSerializer
+from ipam.models import VRF, RouteTarget
+from netbox.api.exceptions import QuerySetNotOrdered, SerializerNotFound
 from netbox.api.fields import ContentTypeField, IntegerRangeSerializer, RelatedObjectCountField
 from netbox.api.pagination import NetBoxPagination
-from users.models import Token
-from utilities.testing import APITestCase
+from netbox.api.serializers import ValidatedModelSerializer, WritableNestedSerializer
+from netbox.api.viewsets.mixins import BulkUpdateModelMixin
+from users.constants import TOKEN_PREFIX
+from users.models import Token, User
+from utilities.api import get_serializer_for_model
+from utilities.testing import APITestCase, create_test_device
+from vpn.api.serializers import L2VPNSerializer
 
 
 class AppTestCase(APITestCase):
@@ -95,8 +111,8 @@ class RelatedObjectCountFieldTestCase(TestCase):
     """
     RelatedObjectCountFields are populated by annotations applied to a viewset's queryset, which are only
     added when serializing an object via its own endpoint (including ?brief=1). They are never annotated when
-    the object is rendered as a nested related object, so they must be omitted from nested representations to
-    keep the generated OpenAPI schema honest. See #22154.
+    the object is rendered as a nested related object, so those without a fallback must be omitted from nested
+    representations to keep the generated OpenAPI schema honest. See #22154.
     """
     def test_count_field_omitted_when_nested(self):
         """A nested serializer must drop RelatedObjectCountFields (e.g. RackSerializer.device_count)."""
@@ -112,6 +128,16 @@ class RelatedObjectCountFieldTestCase(TestCase):
         serializer = RackSerializer(fields=RackSerializer.Meta.brief_fields)
         self.assertIn('device_count', serializer.fields)
         self.assertIsInstance(serializer.fields['device_count'], RelatedObjectCountField)
+
+    def test_count_field_with_fallback_retained_when_nested(self):
+        """A nested serializer keeps a requested count field that has a fallback."""
+        serializer = InterfaceSerializer(nested=True, fields=['id', 'count_ipaddresses'])
+        self.assertEqual(set(serializer.fields), {'id', 'count_ipaddresses'})
+
+    def test_count_field_without_fallback_omitted_when_unannotated(self):
+        """A count field without a fallback is left out of an unannotated object's representation."""
+        serializer = RackSerializer(Rack(pk=1), fields=['id', 'device_count'])
+        self.assertEqual(serializer.data, {'id': 1})
 
 
 class NetBoxPaginationTestCase(TestCase):
@@ -277,3 +303,406 @@ class ContentTypeFieldTestCase(TestCase):
         self.assertEqual(field.to_internal_value(['dcim.device']), [device_ct])
         with self.assertRaises(ValidationError):
             field.to_internal_value(['dcim.device', 'dcim.site'])
+
+
+class SerializedPKRelatedFieldTestCase(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        route_targets = (
+            RouteTarget(name='65000:1'),
+            RouteTarget(name='65000:2'),
+            RouteTarget(name='65000:3'),
+        )
+        RouteTarget.objects.bulk_create(route_targets)
+
+        vrfs = (
+            VRF(name='VRF 1'),
+            VRF(name='VRF 2'),
+        )
+        VRF.objects.bulk_create(vrfs)
+        vrfs[0].import_targets.set(route_targets[:2])
+        vrfs[1].import_targets.set(route_targets[1:])
+
+    def test_to_representation_reuses_nested_serializer(self):
+        """A field builds one nested serializer for all its objects, lazily, in nested and full mode."""
+        context = {'request': RequestFactory().get('/')}
+        route_targets = RouteTarget.objects.order_by('name')
+        for serializer_class, nested in ((L2VPNSerializer, True), (VRFSerializer, False)):
+            with self.subTest(serializer=serializer_class.__name__):
+                expected = [
+                    RouteTargetSerializer(route_target, nested=nested, context=context).data
+                    for route_target in route_targets
+                ]
+                with patch.object(
+                    RouteTargetSerializer, '__init__', autospec=True, side_effect=RouteTargetSerializer.__init__
+                ) as init:
+                    field = serializer_class(context=context).fields['import_targets']
+                    self.assertEqual(field.to_representation([]), [])
+                    self.assertEqual(init.call_count, 0)
+                    self.assertEqual(field.to_representation(route_targets), expected)
+                self.assertEqual(init.call_count, 1)
+
+    def test_list_reuses_nested_serializer_per_request(self):
+        """Each list request builds its own nested serializer, also through the browsable API."""
+        self.add_permissions('ipam.view_vrf')
+        url = reverse('ipam-api:vrf-list')
+
+        def get(params, host):
+            with patch.object(
+                RouteTargetSerializer, '__init__', autospec=True, side_effect=RouteTargetSerializer.__init__
+            ) as init:
+                response = self.client.get(
+                    url, {'fields': 'name,import_targets', **params}, HTTP_HOST=host, **self.header
+                )
+            self.assertEqual(response.status_code, 200)
+            return init.call_count, response.data['results']
+
+        one, _ = get({'name': 'VRF 1'}, 'a.example.com')
+        two, vrfs = get({}, 'b.example.com')
+        self.assertEqual(one, two)
+        self.assertEqual(
+            {vrf['name']: [target['name'] for target in vrf['import_targets']] for vrf in vrfs},
+            {'VRF 1': ['65000:1', '65000:2'], 'VRF 2': ['65000:2', '65000:3']},
+        )
+        for vrf in vrfs:
+            for target in vrf['import_targets']:
+                self.assertTrue(target['url'].startswith('http://b.example.com/'))
+
+        response = self.client.get(url, {'format': 'api'}, **self.header)
+        self.assertContains(response, '65000:3')
+
+
+class ValidatedModelSerializerTestCase(TestCase):
+
+    def test_serializers_declare_model_clean_fields(self):
+        """Serializers accepting a data file must declare the fields SyncedDataMixin.clean() normalizes."""
+        normalized_fields = {'data_source', 'data_path', 'auto_sync_enabled', 'data_synced'}
+
+        for object_type in ObjectType.objects.with_feature('synced_data'):
+            model = object_type.model_class()
+            if model is None:
+                continue
+            try:
+                serializer = get_serializer_for_model(model)
+            except SerializerNotFound:
+                continue
+            # Only serializers that let a client bind a data file have normalization to preserve
+            data_file = serializer().fields.get('data_file')
+            if data_file is None or data_file.read_only:
+                continue
+            with self.subTest(model=model._meta.label):
+                declared = set(getattr(serializer.Meta, 'model_clean_fields', ()))
+                self.assertTrue(
+                    normalized_fields.issubset(declared),
+                    f'{serializer.__name__}.Meta.model_clean_fields is missing '
+                    f'{sorted(normalized_fields - declared)}'
+                )
+
+    def test_model_clean_fields_is_opt_in(self):
+        """A declared field takes its value from the cleaned instance, while an undeclared one keeps the input."""
+        datasource = DataSource.objects.create(
+            name='Data Source 1',
+            type='local',
+            source_url='file:///tmp/netbox-datasource/',
+        )
+        file_data = b'{{ synced }}'
+        datafile = DataFile.objects.create(
+            source=datasource,
+            path='exports/devices.j2',
+            last_updated=now(),
+            size=len(file_data),
+            hash=hashlib.sha256(file_data).hexdigest(),
+            data=file_data,
+        )
+
+        class PlainSerializer(ValidatedModelSerializer):
+            class Meta:
+                model = ExportTemplate
+                fields = ['name', 'template_code', 'data_file']
+
+        class OptedInSerializer(PlainSerializer):
+            class Meta(PlainSerializer.Meta):
+                model_clean_fields = ('template_code',)
+
+        payload = {
+            'name': 'Export Template X',
+            'template_code': '{# placeholder #}',
+            'data_file': datafile.pk,
+        }
+
+        plain = PlainSerializer(data=payload)
+        self.assertTrue(plain.is_valid(), plain.errors)
+        self.assertEqual(plain.validated_data['template_code'], '{# placeholder #}')
+
+        opted_in = OptedInSerializer(data=payload)
+        self.assertTrue(opted_in.is_valid(), opted_in.errors)
+        self.assertEqual(opted_in.validated_data['template_code'], '{{ synced }}')
+
+    def test_nested_serializer_skips_model_validation(self):
+        """A serializer representing a nested object resolves its input without calling validate()."""
+
+        class OptedInSerializer(ValidatedModelSerializer):
+            class Meta:
+                model = ExportTemplate
+                fields = ['name', 'template_code']
+                brief_fields = ('name',)
+                model_clean_fields = ('template_code',)
+
+        export_template = ExportTemplate.objects.create(name='Export Template 1', template_code='{# untouched #}')
+        serializer = OptedInSerializer(nested=True)
+
+        with patch.object(OptedInSerializer, 'validate') as validate:
+            self.assertEqual(serializer.run_validation(export_template.pk), export_template)
+        validate.assert_not_called()
+
+
+class WritableNestedSerializerTestCase(TestCase):
+
+    def test_skips_validation(self):
+        """A WritableNestedSerializer resolves its input without running validators or validate()."""
+
+        class NestedExportTemplateSerializer(WritableNestedSerializer):
+            class Meta:
+                model = ExportTemplate
+                fields = ['id', 'name']
+
+        export_template = ExportTemplate.objects.create(name='Export Template 1', template_code='{# untouched #}')
+        serializer = NestedExportTemplateSerializer()
+
+        with (
+            patch.object(NestedExportTemplateSerializer, 'run_validators') as run_validators,
+            patch.object(NestedExportTemplateSerializer, 'validate') as validate,
+        ):
+            self.assertEqual(serializer.run_validation(export_template.pk), export_template)
+        run_validators.assert_not_called()
+        validate.assert_not_called()
+
+
+ROUTED_ALIAS = 'routed'
+
+
+class SiteRouter:
+    """
+    Route Site queries to a second connection, as a plugin's router may.
+    """
+    def db_for_read(self, model, **hints):
+        return ROUTED_ALIAS if model is Site else None
+
+    db_for_write = db_for_read
+
+    def allow_relation(self, obj1, obj2, **hints):
+        return True
+
+
+@override_settings(DATABASE_ROUTERS=[SiteRouter()])
+class BulkOperationRoutingTestCase(TransactionTestCase):
+    """
+    Exercise the bulk operations on a connection which DATABASE_ROUTERS selects in place of the default one, as
+    netbox-branching does for an active branch. Uses TransactionTestCase so that the default connection is not in
+    a transaction while the request is served, as is the case outside of tests.
+
+    Note: TransactionTestCase teardown flushes all tables, which removes rows seeded by data migrations from a
+    --keepdb database (e.g. the dcim.0206 ModuleTypeProfiles). A fresh test database restores them.
+    """
+    client_class = APIClient
+
+    def setUp(self):
+        # A second connection to the test database, standing in for e.g. a branch schema
+        routed = connections[DEFAULT_DB_ALIAS].copy(ROUTED_ALIAS)
+        connections[ROUTED_ALIAS] = routed
+        self.addCleanup(connections.__delitem__, ROUTED_ALIAS)
+        self.addCleanup(routed.close)
+
+        # A superuser, as this case covers transaction handling rather than permission enforcement
+        user = User.objects.create_user(username='testuser', is_superuser=True)
+        token = Token.objects.create(user=user)
+        self.header = {'HTTP_AUTHORIZATION': f'Bearer {TOKEN_PREFIX}{token.key}.{token.token}'}
+        self.url = reverse('dcim-api:site-list')
+
+    @tag('regression')  # Ref: #23367
+    def test_bulk_create_rollback(self):
+        """Roll back a bulk create on the routed connection when one object is invalid."""
+        data = [
+            {'name': 'Site 1', 'slug': 'site-1'},
+            {'name': 'Site 2'},
+        ]
+        with patch('netbox.context_managers.flush_events') as flush_events:
+            response = self.client.post(self.url, data, format='json', **self.header)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([e['index'] for e in response.data['errors']], [1])
+        self.assertIn('slug', response.data['errors'][0]['errors'])
+        self.assertFalse(Site.objects.exists())
+        flush_events.assert_not_called()
+
+    @tag('regression')  # Ref: #23367
+    def test_bulk_update_rollback(self):
+        """Roll back a bulk update on the routed connection when one object is invalid."""
+        sites = (
+            Site(name='Site 1', slug='site-1'),
+            Site(name='Site 2', slug='site-2'),
+        )
+        Site.objects.bulk_create(sites)
+        data = [
+            {'id': sites[0].pk, 'description': 'Updated'},
+            {'id': sites[1].pk, 'status': 'invalid'},
+        ]
+        with patch('netbox.context_managers.flush_events') as flush_events:
+            response = self.client.patch(self.url, data, format='json', **self.header)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([e['id'] for e in response.data['errors']], [sites[1].pk])
+        self.assertIn('status', response.data['errors'][0]['errors'])
+        self.assertEqual(Site.objects.get(pk=sites[0].pk).description, '')
+        flush_events.assert_not_called()
+
+    @tag('regression')  # Ref: #23367
+    def test_bulk_delete_rollback(self):
+        """Roll back a bulk delete on the routed connection when one object is protected."""
+        sites = (
+            Site(name='Site 1', slug='site-1'),
+            Site(name='Site 2', slug='site-2'),
+        )
+        Site.objects.bulk_create(sites)
+        # Protect the first Site, as its failed delete clears the event queue before the second is deleted
+        create_test_device('Device 1', site=sites[0])
+        data = [{'id': site.pk} for site in sites]
+        with patch('netbox.context_managers.flush_events') as flush_events:
+            response = self.client.delete(self.url, data, format='json', **self.header)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual([e['id'] for e in response.data['errors']], [sites[0].pk])
+        self.assertEqual(Site.objects.count(), 2)
+        flush_events.assert_not_called()
+
+
+class ObjectUpdateLockingTestCase(APITestCase):
+    """
+    An update must lock the rows of the objects being updated before retrieving them, and hold the locks until the
+    objects have been saved. A concurrent update to the same objects then waits for this one to complete, rather than
+    having its changes reverted when this one saves copies of the objects retrieved before they were committed.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.sites = (
+            Site(name='Site 1', slug='site-1'),
+            Site(name='Site 2', slug='site-2'),
+        )
+        Site.objects.bulk_create(cls.sites)
+
+    def setUp(self):
+        super().setUp()
+        self.add_permissions('dcim.change_site')
+
+    def assertLockedUntilSaved(self, queries):
+        """
+        Assert that the given queries lock the rows of the Sites being updated (once) before retrieving them, within a
+        transaction which does not end until they have been saved.
+        """
+        table = Site._meta.db_table
+        locks = [
+            i for i, sql in enumerate(queries)
+            if f'FROM "{table}"' in sql and sql.endswith(('FOR UPDATE', 'FOR NO KEY UPDATE'))
+        ]
+        self.assertEqual(len(locks), 1, "Expected exactly one query to lock the Sites' rows")
+        lock = locks[0]
+        # The first query to select the Sites' fields (rather than only their PKs)
+        retrieval = next(i for i, sql in enumerate(queries) if sql.startswith(f'SELECT "{table}"."id", '))
+        self.assertLess(lock, retrieval, "The Sites were retrieved before their rows were locked")
+        last_save = max(i for i, sql in enumerate(queries) if sql.startswith(f'UPDATE "{table}"'))
+
+        # Find the transaction which took the lock: the innermost savepoint open at that point (as each test runs
+        # within a transaction, a transaction opened by the view appears as a savepoint)
+        savepoints = []
+        for sql in queries[:lock]:
+            if sql.startswith('SAVEPOINT '):
+                savepoints.append(sql.removeprefix('SAVEPOINT '))
+            elif sql.startswith(('RELEASE SAVEPOINT ', 'ROLLBACK TO SAVEPOINT ')):
+                savepoints.remove(sql.split()[-1])
+        self.assertTrue(savepoints, "The Sites' rows were not locked within a transaction")
+        self.assertIn(
+            f'RELEASE SAVEPOINT {savepoints[-1]}',
+            queries[last_save + 1:],
+            "The transaction which locked the Sites' rows ended before they were saved",
+        )
+
+    @tag('regression')  # Ref: #23445
+    def test_update_locks_object_before_retrieving_it(self):
+        """
+        Lock the row of an object before retrieving it for an update. The If-Match ETag is then checked against the
+        object retrieved, rather than against a copy re-fetched under a second lock.
+        """
+        site = Site.objects.get(pk=self.sites[0].pk)
+        url = reverse('dcim-api:site-detail', kwargs={'pk': site.pk})
+        header = {**self.header, 'HTTP_IF_MATCH': SiteViewSet._get_etag(site)}
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.patch(url, {'description': 'Description'}, format='json', **header)
+        self.assertHttpStatus(response, 200)
+        self.assertLockedUntilSaved([q['sql'] for q in ctx.captured_queries])
+
+    @tag('regression')  # Ref: #23445
+    def test_bulk_update_locks_objects_before_retrieving_them(self):
+        """
+        Lock the rows of all objects being updated in bulk before retrieving them. The If-Match ETag is then checked
+        against each object retrieved, rather than against a copy re-fetched under a second lock.
+        """
+        sites = Site.objects.filter(pk__in=[site.pk for site in self.sites])
+        data = [{'id': site.pk, 'description': 'Description'} for site in sites]
+        header = {**self.header, 'HTTP_IF_MATCH': ', '.join(SiteViewSet._get_etag(site) for site in sites)}
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.patch(reverse('dcim-api:site-list'), data, format='json', **header)
+        self.assertHttpStatus(response, 200)
+        self.assertLockedUntilSaved([q['sql'] for q in ctx.captured_queries])
+
+    def test_bulk_update_with_stale_etag(self):
+        """Reject a bulk update if any object's current ETag does not match the If-Match header."""
+        data = [{'id': site.pk, 'description': 'Description'} for site in self.sites]
+        header = {**self.header, 'HTTP_IF_MATCH': 'W/"stale"'}
+
+        response = self.client.patch(reverse('dcim-api:site-list'), data, format='json', **header)
+        self.assertHttpStatus(response, 412)
+        self.assertFalse(Site.objects.filter(description='Description').exists())
+
+    @tag('regression')  # Ref: #23445
+    def test_bulk_update_with_object_deleted_concurrently(self):
+        """
+        Reject a bulk update if any object can no longer be found once the objects have been locked (e.g. because it
+        was deleted after the view checked that each object exists), rather than silently omitting it.
+        """
+        data = [{'id': site.pk, 'description': 'Description'} for site in self.sites]
+        perform_bulk_update = BulkUpdateModelMixin.perform_bulk_update
+
+        def delete_then_perform_bulk_update(viewset, *args, **kwargs):
+            # Delete a Site between the view's check for missing objects and the bulk update
+            Site.objects.filter(pk=self.sites[1].pk).delete()
+            return perform_bulk_update(viewset, *args, **kwargs)
+
+        with patch.object(BulkUpdateModelMixin, 'perform_bulk_update', delete_then_perform_bulk_update):
+            response = self.client.patch(reverse('dcim-api:site-list'), data, format='json', **self.header)
+        self.assertHttpStatus(response, 400)
+        self.assertEqual([e['id'] for e in response.data['errors']], [self.sites[1].pk])
+        self.assertFalse(Site.objects.filter(description='Description').exists())
+
+    def test_lock_object(self):
+        """
+        Lock the requested object for the duration of the block if it can be found by its URL lookup, and otherwise
+        take no lock.
+        """
+        for attrs, locked_pks in (
+            ({'kwargs': {'pk': self.sites[0].pk}}, {self.sites[0].pk}),
+            # Not a valid PK (e.g. for a viewset whose get_object() accepts a slug)
+            ({'kwargs': {'pk': 'site-1'}}, set()),
+            # No lookup value
+            ({'kwargs': {}}, set()),
+            # Not a model field (e.g. for a viewset whose get_object() filters on an annotation)
+            ({'kwargs': {'circuit_count': 0}, 'lookup_field': 'circuit_count'}, set()),
+        ):
+            with self.subTest(**attrs):
+                viewset = SiteViewSet(**attrs)
+                with viewset.lock_object():
+                    self.assertEqual(viewset.locked_pks, locked_pks)
+                self.assertEqual(viewset.locked_pks, set())

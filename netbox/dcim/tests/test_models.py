@@ -1,20 +1,31 @@
+import os
+import tempfile
+import uuid
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
+from django.db import connection, transaction
 from django.db.models import ProtectedError
 from django.db.models.signals import post_save
-from django.test import TestCase, tag
+from django.test import RequestFactory, TestCase, override_settings, tag
+from django.test.utils import CaptureQueriesContext
+from django.utils.text import slugify
 
 from circuits.models import *
-from core.models import ObjectType
+from core.choices import ObjectChangeActionChoices
+from core.models import ObjectChange, ObjectType
 from dcim.choices import *
 from dcim.models import *
 from extras.events import serialize_for_event
 from extras.models import CustomField
-from ipam.models import Prefix
+from ipam.models import IPAddress, Prefix
 from netbox.choices import DiameterUnitChoices, FlowRateUnitChoices, WeightUnitChoices
+from netbox.context_managers import event_tracking
 from tenancy.models import Tenant
+from users.models import User
 from utilities.data import drange
+from utilities.testing import create_test_device, create_test_image
 from virtualization.models import Cluster, ClusterType
 
 
@@ -212,6 +223,205 @@ class DeviceTypeTestCase(TestCase):
         InterfaceTemplate.objects.get(device_type=device_type, name='Interface 1').delete()
         device_type.refresh_from_db()
         self.assertEqual(device_type.interface_template_count, 1)
+
+
+class DeviceTypeImageTestCase(TestCase):
+    """
+    Test the handling of DeviceType front/rear image files.
+    """
+    def setUp(self):
+        media_root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(override_settings(MEDIA_ROOT=media_root))
+        self.manufacturer = Manufacturer.objects.create(name='Manufacturer 1', slug='manufacturer-1')
+
+    def _create_device_type(self, model='Device Type 1', **images):
+        """
+        Create a DeviceType with an uploaded image for each image field mapped to a filename.
+        """
+        return DeviceType.objects.create(
+            manufacturer=self.manufacturer,
+            model=model,
+            slug=slugify(model),
+            **{field_name: create_test_image(filename) for field_name, filename in images.items()},
+        )
+
+    def _save(self, device_type, **kwargs):
+        # Execute the on-commit deletion of replaced image files, which TestCase otherwise discards
+        with self.captureOnCommitCallbacks(execute=True):
+            device_type.save(**kwargs)
+
+    def test_create_with_images(self):
+        device_type = self._create_device_type(front_image='front.png', rear_image='rear.png')
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+        self.assertTrue(os.path.exists(device_type.rear_image.path))
+
+    def test_replace_and_clear_images(self):
+        device_type = self._create_device_type(front_image='front1.png', rear_image='rear.png')
+        front_image_path = device_type.front_image.path
+        rear_image_path = device_type.rear_image.path
+
+        # Replacing an image should delete the original file
+        device_type = DeviceType.objects.get(pk=device_type.pk)
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type)
+        self.assertFalse(os.path.exists(front_image_path))
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+
+        # Clearing an image should delete its file
+        device_type.rear_image = None
+        self._save(device_type)
+        self.assertFalse(os.path.exists(rear_image_path))
+
+    def test_replace_image_on_same_instance(self):
+        """
+        Replacing an image repeatedly on the instance it was created with should delete each prior file.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        first_image_path = device_type.front_image.path
+
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type)
+        second_image_path = device_type.front_image.path
+        self.assertFalse(os.path.exists(first_image_path))
+        self.assertTrue(os.path.exists(second_image_path))
+
+        device_type.front_image = create_test_image('front3.png')
+        self._save(device_type)
+        self.assertFalse(os.path.exists(second_image_path))
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+
+    def test_replace_initial_image_path_before_first_save(self):
+        """
+        Replacing an image path assigned to a new DeviceType before its first save should not delete that file, which
+        here belongs to another DeviceType.
+        """
+        device_type1 = self._create_device_type(front_image='front1.png')
+        shared_image_path = device_type1.front_image.path
+
+        device_type2 = DeviceType(
+            manufacturer=self.manufacturer,
+            model='Device Type 2',
+            slug='device-type-2',
+            front_image=device_type1.front_image.name,
+        )
+        device_type2.front_image = create_test_image('front2.png')
+        self._save(device_type2)
+        self.assertTrue(os.path.exists(shared_image_path))
+        self.assertTrue(os.path.exists(device_type2.front_image.path))
+
+    def test_update_fields_omitting_image(self):
+        """
+        Saving with update_fields which omits an image field should not delete its stored file, which a later full
+        save then replaces.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        original_image_path = device_type.front_image.path
+
+        device_type = DeviceType.objects.get(pk=device_type.pk)
+        device_type.front_image = create_test_image('front2.png')
+        device_type.description = 'New description'
+        self._save(device_type, update_fields=['description'])
+        self.assertTrue(os.path.exists(original_image_path))
+        device_type.refresh_from_db(fields=['front_image'])
+        self.assertEqual(device_type.front_image.path, original_image_path)
+
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type)
+        self.assertFalse(os.path.exists(original_image_path))
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+
+    def test_update_fields_iterator(self):
+        """
+        Replacing an image via a save with iterator-valued update_fields should delete the original file.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        original_image_path = device_type.front_image.path
+
+        device_type = DeviceType.objects.get(pk=device_type.pk)
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type, update_fields=iter(['front_image']))
+        self.assertFalse(os.path.exists(original_image_path))
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+
+    def test_deferred_images(self):
+        """
+        Saving a DeviceType with deferred image fields should neither load them nor delete their stored files.
+        """
+        device_type = self._create_device_type(front_image='front.png', rear_image='rear.png')
+        front_image_path = device_type.front_image.path
+        rear_image_path = device_type.rear_image.path
+
+        device_type = DeviceType.objects.defer('front_image', 'rear_image').get(pk=device_type.pk)
+        device_type.description = 'New description'
+        self._save(device_type)
+        self.assertTrue({'front_image', 'rear_image'}.issubset(device_type.get_deferred_fields()))
+        self.assertTrue(os.path.exists(front_image_path))
+        self.assertTrue(os.path.exists(rear_image_path))
+
+    def test_replace_deferred_image(self):
+        """
+        Replacing an image which was deferred when the DeviceType was loaded should delete the original file.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        original_image_path = device_type.front_image.path
+
+        device_type = DeviceType.objects.defer('front_image').get(pk=device_type.pk)
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type)
+        self.assertFalse(os.path.exists(original_image_path))
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+
+    def test_replace_image_on_stale_instance(self):
+        """
+        Replacing an image on an instance loaded before another change to that image should delete the file currently
+        stored, not the one originally loaded.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        stale_instance = DeviceType.objects.get(pk=device_type.pk)
+
+        device_type.front_image = create_test_image('front2.png')
+        self._save(device_type)
+        second_image_path = device_type.front_image.path
+
+        stale_instance.front_image = create_test_image('front3.png')
+        self._save(stale_instance)
+        self.assertFalse(os.path.exists(second_image_path))
+        self.assertTrue(os.path.exists(stale_instance.front_image.path))
+
+    def test_replace_image_rolled_back(self):
+        """
+        Replacing an image within a transaction which is rolled back should not delete the original file.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        original_image_path = device_type.front_image.path
+
+        device_type.front_image = create_test_image('front2.png')
+        with self.captureOnCommitCallbacks(execute=True), self.assertRaises(RuntimeError):
+            with transaction.atomic():
+                device_type.save()
+                raise RuntimeError('Roll back the transaction')
+        self.assertTrue(os.path.exists(original_image_path))
+        device_type.refresh_from_db()
+        self.assertEqual(device_type.front_image.path, original_image_path)
+
+    def test_replace_image_storage_error(self):
+        """
+        A failure to delete a replaced image file should be logged rather than raised, as the change itself has
+        already been committed.
+        """
+        device_type = self._create_device_type(front_image='front1.png')
+        original_image_name = device_type.front_image.name
+
+        # A non-robust on-commit callback would re-raise the OSError here
+        device_type.front_image = create_test_image('front2.png')
+        with patch(
+            'dcim.models.devices.default_storage.delete', side_effect=OSError('Storage unavailable')
+        ) as mock_delete:
+            self._save(device_type)
+        mock_delete.assert_called_once_with(original_image_name)
+        device_type.refresh_from_db()
+        self.assertTrue(os.path.exists(device_type.front_image.path))
+        self.assertTrue(device_type.front_image.name.endswith('front2.png'))
 
 
 class ModuleTypeTestCase(TestCase):
@@ -993,6 +1203,65 @@ class DeviceTestCase(TestCase):
                 role=device_role,
                 cluster=cluster
             ).full_clean()
+
+    @tag('regression')  # Ref: #23274
+    def test_vc_interfaces_unsaved_device(self):
+        """An unsaved device outside a virtual chassis matches no interfaces and runs no query."""
+        device = create_test_device('Device 1')
+        Interface.objects.create(device=device, name='eth0', type=InterfaceTypeChoices.TYPE_OTHER)
+        unsaved = Device(name='Device 2', site=device.site, device_type=device.device_type, role=device.role)
+
+        for if_master in (True, False):
+            with self.subTest(if_master=if_master), self.assertNumQueries(0):
+                self.assertEqual(list(unsaved.vc_interfaces(if_master=if_master)), [])
+
+    @tag('regression')  # Ref: #23274
+    def test_unsaved_device_rejects_ips_of_other_devices(self):
+        """An unsaved device rejects a primary or OOB IP assigned to another device's interface."""
+        device = create_test_device('Device 1')
+        interface = Interface.objects.create(device=device, name='eth0', type=InterfaceTypeChoices.TYPE_OTHER)
+        ip4 = IPAddress.objects.create(address='192.0.2.1/24', assigned_object=interface)
+        ip6 = IPAddress.objects.create(address='2001:db8::1/64', assigned_object=interface)
+        nat_ip4 = IPAddress.objects.create(address='198.51.100.1/24', nat_inside=ip4)
+
+        for field, ip in (('primary_ip4', ip4), ('primary_ip4', nat_ip4), ('primary_ip6', ip6), ('oob_ip', ip4)):
+            with self.subTest(field=field, ip=ip):
+                unsaved = Device(
+                    name='Device 2', site=device.site, device_type=device.device_type, role=device.role,
+                    **{field: ip}
+                )
+                with self.assertRaises(ValidationError) as cm:
+                    unsaved.full_clean()
+                self.assertIn(field, cm.exception.message_dict)
+
+    @tag('regression')  # Ref: #23274
+    def test_unsaved_device_accepts_ips_of_virtual_chassis_peers(self):
+        """An unsaved virtual chassis member accepts a peer's IP unless its interface is management-only."""
+        virtual_chassis = VirtualChassis.objects.create(name='Virtual Chassis 1')
+        peer = create_test_device('Device 1', virtual_chassis=virtual_chassis, vc_position=1)
+        interface = Interface.objects.create(device=peer, name='eth0', type=InterfaceTypeChoices.TYPE_OTHER)
+        mgmt_interface = Interface.objects.create(
+            device=peer, name='mgmt0', type=InterfaceTypeChoices.TYPE_OTHER, mgmt_only=True
+        )
+        ip4 = IPAddress.objects.create(address='192.0.2.1/24', assigned_object=interface)
+        ip6 = IPAddress.objects.create(address='2001:db8::1/64', assigned_object=interface)
+        mgmt_ip4 = IPAddress.objects.create(address='192.0.2.2/24', assigned_object=mgmt_interface)
+        common_kwargs = {
+            'name': 'Device 2',
+            'site': peer.site,
+            'device_type': peer.device_type,
+            'role': peer.role,
+            'virtual_chassis': virtual_chassis,
+            'vc_position': 2,
+        }
+
+        for field, ip in (('primary_ip4', ip4), ('primary_ip6', ip6), ('oob_ip', ip4)):
+            with self.subTest(field=field):
+                Device(**common_kwargs, **{field: ip}).full_clean()
+
+        with self.assertRaises(ValidationError) as cm:
+            Device(**common_kwargs, primary_ip4=mgmt_ip4).full_clean()
+        self.assertIn('primary_ip4', cm.exception.message_dict)
 
 
 class DeviceBayTestCase(TestCase):
@@ -2560,6 +2829,163 @@ class CableTestCase(TestCase):
             if ct.termination in original_cts:
                 self.assertEqual(ct.pk, original_cts[ct.termination])
 
+    @tag('regression')  # #23094
+    def test_clearing_an_end_of_a_fresh_instance_removes_its_terminations(self):
+        """
+        Assigning an empty list to an end of a freshly loaded cable must delete that end's terminations only.
+        """
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface2 = Interface.objects.get(device__name='TestDevice2', name='eth0')
+        cable_pk = Cable.objects.first().pk
+
+        for attr, kept_side, cleared, kept in (
+            ('a_terminations', CableEndChoices.SIDE_B, interface1, interface2),
+            ('b_terminations', CableEndChoices.SIDE_A, interface2, interface1),
+        ):
+            with self.subTest(attr=attr):
+                cable = Cable.objects.get(pk=cable_pk)
+                kept_row_pk = CableTermination.objects.get(cable=cable, cable_end=kept_side).pk
+                setattr(cable, attr, [])
+                self.assertTrue(cable._terminations_modified)
+                cable.full_clean()
+                cable.save()
+
+                self.assertEqual(
+                    list(CableTermination.objects.filter(cable=cable).values_list('pk', 'cable_end')),
+                    [(kept_row_pk, kept_side)]
+                )
+                cleared.refresh_from_db()
+                self.assertIsNone(cleared.cable)
+                self.assertIsNone(cleared._path_id)
+                kept.refresh_from_db()
+                self.assertEqual(kept.cable, cable)
+                self.assertFalse(kept._path.is_complete)
+
+                # Reconnect the cleared end so the other side starts from a complete cable
+                cable = Cable.objects.get(pk=cable_pk)
+                setattr(cable, attr, [cleared])
+                cable.save()
+
+        # A profiled cable keeps the other end's rows and connectors
+        cable, a_interfaces, b_interfaces = self._create_multiposition_cable()
+        a_row_pks = set(cable.terminations.filter(cable_end=CableEndChoices.SIDE_A).values_list('pk', flat=True))
+        cable = Cable.objects.get(pk=cable.pk)
+        cable.b_terminations = []
+        cable.full_clean()
+        cable.save()
+
+        self.assertEqual(self._get_connectors(cable, 'B'), [])
+        self.assertEqual(self._get_connectors(cable, 'A'), list(enumerate(a_interfaces, start=1)))
+        self.assertEqual(
+            set(cable.terminations.filter(cable_end=CableEndChoices.SIDE_A).values_list('pk', flat=True)), a_row_pks
+        )
+
+    @tag('regression')  # #23094
+    def test_reassigning_a_mutated_termination_list_flags_a_change(self):
+        """
+        Appending to a retrieved termination list and assigning it back must be applied on save.
+        """
+        cable = Cable.objects.first()
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface3 = Interface.objects.create(device=interface1.device, name='eth1')
+
+        # Assigning warms the A end's cache and the save resets the flag
+        cable.a_terminations = [interface1]
+        cable.save()
+        self.assertFalse(cable._terminations_modified)
+
+        terminations = cable.a_terminations
+        terminations.append(interface3)
+        cable.a_terminations = terminations
+        self.assertTrue(cable._terminations_modified)
+        cable.full_clean()
+        cable.save()
+
+        self.assertEqual(
+            [ct.termination for ct in cable.terminations.filter(cable_end=CableEndChoices.SIDE_A)],
+            [interface1, interface3]
+        )
+
+    @tag('regression')  # #23094
+    def test_assigned_termination_list_is_copied(self):
+        """
+        Mutating a list after assigning it to an end must not change the cable's terminations.
+        """
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface3 = Interface.objects.get(device__name='TestDevice2', name='eth1')
+        cable = Cable.objects.first()
+
+        terminations = [interface1]
+        cable.a_terminations = terminations
+        terminations.append(interface3)
+
+        self.assertEqual(cable.a_terminations, [interface1])
+
+    @tag('regression')  # #23094
+    def test_assigning_an_iterable_stores_a_list_of_its_terminations(self):
+        """
+        Single-pass iterables and querysets assigned to an end must be stored as a list of the resolved terminations.
+        """
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface3 = Interface.objects.get(device__name='TestDevice2', name='eth1')
+        row_pk = CableTermination.objects.get(cable_end=CableEndChoices.SIDE_A).pk
+
+        for label, value, expected in (
+            ('iterator of objects', iter([interface1, interface3]), [interface1, interface3]),
+            ('iterator of IDs', iter([row_pk]), [interface1]),
+            ('queryset', Interface.objects.filter(pk=interface1.pk), [interface1]),
+        ):
+            with self.subTest(value=label):
+                cable = Cable.objects.first()
+                cable.a_terminations = value
+                self.assertIsInstance(cable._a_terminations, list)
+                self.assertEqual(cable.a_terminations, expected)
+
+    def test_assigning_terminations_to_a_fresh_instance_flags_a_change(self):
+        """
+        Assigning an end of a freshly loaded cable must flag a change, even when it repeats the stored terminations.
+        """
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface2 = Interface.objects.get(device__name='TestDevice2', name='eth0')
+        data = Cable.objects.first().serialize_object()
+
+        # Change replay writes the CableTermination rows first and relies on this to retrace the paths
+        for attr, interface in (('a_terminations', interface1), ('b_terminations', interface2)):
+            for label, value in (('objects', [interface]), ('IDs', data[attr])):
+                with self.subTest(attr=attr, value=label):
+                    cable = Cable.objects.first()
+                    setattr(cable, attr, value)
+                    self.assertEqual(getattr(cable, attr), [interface])
+                    self.assertTrue(cable._terminations_modified)
+
+    def test_reassigning_an_unchanged_end_on_a_warm_instance_does_not_flag_a_change(self):
+        """
+        Assigning the value an end already holds in memory must not flag a change or clear a pending one.
+        """
+        interface1 = Interface.objects.get(device__name='TestDevice1', name='eth0')
+        interface3 = Interface.objects.get(device__name='TestDevice2', name='eth1')
+
+        # Assigning warms the A end's cache and the save resets the flag
+        cable = Cable.objects.first()
+        cable.a_terminations = [interface1]
+        cable.save()
+        self.assertFalse(cable._terminations_modified)
+        termination_pks = set(CableTermination.objects.filter(cable=cable).values_list('pk', flat=True))
+        path_pks = set(CablePath.objects.filter(_nodes__contains=cable).values_list('pk', flat=True))
+
+        cable.a_terminations = [interface1]
+        self.assertFalse(cable._terminations_modified)
+        cable.save()
+        self.assertEqual(
+            set(CableTermination.objects.filter(cable=cable).values_list('pk', flat=True)),
+            termination_pks
+        )
+        self.assertEqual(set(CablePath.objects.filter(_nodes__contains=cable).values_list('pk', flat=True)), path_pks)
+
+        cable.b_terminations = [interface3]
+        cable.a_terminations = [interface1]
+        self.assertTrue(cable._terminations_modified)
+
     @tag('regression')  # #21498
     def test_path_refreshes_replaced_cablepath_reference(self):
         """
@@ -2700,6 +3126,213 @@ class CableTestCase(TestCase):
 
         self.assertEqual(cable._abs_length, Decimal('1609343983.9066'))
 
+    def test_partial_save_persists_normalized_length(self):
+        """
+        A save naming only length must persist the normalized length alongside it.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = Decimal('2')
+        cable.save(update_fields=['length'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length, Decimal('2.00'))
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_METER)
+        self.assertEqual(cable._abs_length, Decimal('2.0000'))
+
+    def test_partial_save_persists_normalized_length_for_a_unit_change(self):
+        """
+        A save naming only length_unit must renormalize against the stored length.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('10')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length_unit = CableLengthUnitChoices.UNIT_FOOT
+        cable.save(update_fields=['length_unit'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length, Decimal('10.00'))
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_FOOT)
+        self.assertEqual(cable._abs_length, Decimal('3.0480'))
+
+    def test_partial_save_persists_normalized_length_for_both_source_fields(self):
+        """
+        A save naming both source fields must normalize from the values being written.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('2')
+        cable.length_unit = CableLengthUnitChoices.UNIT_KILOMETER
+        cable.save(update_fields=['length', 'length_unit'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable._abs_length, Decimal('2000.0000'))
+
+    def test_partial_save_normalizes_against_an_unwritten_length_unit(self):
+        """
+        A save naming only length must normalize against the stored unit, not an unwritten one.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = Decimal('2')
+        cable.length_unit = CableLengthUnitChoices.UNIT_KILOMETER
+        cable.save(update_fields=['length'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_METER)
+        self.assertEqual(cable._abs_length, Decimal('2.0000'))
+
+    def test_partial_save_normalizes_against_an_unwritten_length(self):
+        """
+        A save naming only length_unit must normalize against the stored length, not an unwritten one.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = Decimal('2')
+        cable.length_unit = CableLengthUnitChoices.UNIT_CENTIMETER
+        cable.save(update_fields=['length_unit'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length, Decimal('1.00'))
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_CENTIMETER)
+        self.assertEqual(cable._abs_length, Decimal('0.0100'))
+
+    def test_partial_save_normalizes_against_an_unwritten_cleared_length(self):
+        """
+        A save naming only length_unit must keep the unit when the excluded length is cleared in memory.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = None
+        cable.length_unit = CableLengthUnitChoices.UNIT_CENTIMETER
+        cable.save(update_fields=['length_unit'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length, Decimal('1.00'))
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_CENTIMETER)
+        self.assertEqual(cable._abs_length, Decimal('0.0100'))
+
+    def test_partial_save_clearing_length_keeps_the_stored_unit(self):
+        """
+        A save naming only length must clear the normalized length without writing length_unit.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = None
+        cable.save(update_fields=['length'])
+
+        # The unit was not written, so the instance must still agree with the row
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_METER)
+
+        cable.refresh_from_db()
+
+        self.assertIsNone(cable.length)
+        self.assertEqual(cable.length_unit, CableLengthUnitChoices.UNIT_METER)
+        self.assertIsNone(cable._abs_length)
+
+    def test_partial_save_leaves_an_unwritten_length_alone(self):
+        """
+        A save naming an unrelated field must not persist an in-memory length change.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = Decimal('99')
+        cable.label = 'Renamed'
+        cable.save(update_fields=['label'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.label, 'Renamed')
+        self.assertEqual(cable.length, Decimal('1.00'))
+        self.assertEqual(cable._abs_length, Decimal('1.0000'))
+
+    def test_partial_save_normalizes_against_an_out_of_band_length(self):
+        """
+        A save naming only length_unit must read the stored length, not one cached on the instance.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        Cable.objects.filter(pk=cable.pk).update(length=Decimal('7'))
+
+        cable.length_unit = CableLengthUnitChoices.UNIT_FOOT
+        cable.save(update_fields=['length_unit'])
+        cable.refresh_from_db()
+
+        self.assertEqual(cable.length, Decimal('7.00'))
+        self.assertEqual(cable._abs_length, Decimal('2.1336'))
+
+    def test_partial_save_clears_a_unit_written_without_a_stored_length(self):
+        """
+        A save naming only length_unit must drop the unit when the row holds no length.
+        """
+        cable = Cable.objects.first()
+
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save(update_fields=['length_unit'])
+        cable.refresh_from_db()
+
+        self.assertIsNone(cable.length)
+        self.assertIsNone(cable.length_unit)
+        self.assertIsNone(cable._abs_length)
+
+    def test_full_save_clears_the_unit_when_the_length_is_removed(self):
+        """
+        A full save with no length must clear the stored unit.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        cable.length = None
+        cable.save()
+        cable.refresh_from_db()
+
+        self.assertIsNone(cable.length)
+        self.assertIsNone(cable.length_unit)
+        self.assertIsNone(cable._abs_length)
+
+    def test_partial_save_reads_the_stored_pair_only_for_an_excluded_field(self):
+        """
+        A save writing both source fields must normalize without reading the row back.
+        """
+        cable = Cable.objects.first()
+        cable.length = Decimal('1')
+        cable.length_unit = CableLengthUnitChoices.UNIT_METER
+        cable.save()
+
+        with CaptureQueriesContext(connection) as both_written:
+            cable.save(update_fields=['length', 'length_unit'])
+        with CaptureQueriesContext(connection) as one_written:
+            cable.save(update_fields=['length'])
+
+        def cable_reads(queries):
+            return [q for q in queries if q['sql'].startswith('SELECT') and 'FROM "dcim_cable"' in q['sql']]
+
+        self.assertEqual(cable_reads(both_written), [])
+        self.assertEqual(len(cable_reads(one_written)), 1)
+
 
 class CableTerminationTestCase(TestCase):
 
@@ -2711,6 +3344,160 @@ class CableTerminationTestCase(TestCase):
         )
         with self.assertRaises(ValueError):
             cable_termination.cache_related_objects()
+
+
+class CableDisconnectChangeLoggingTestCase(TestCase):
+    """
+    Deleting a Cable must change-log the disconnect on each terminating object. Its CableTerminations are
+    deleted by the cascade, so CableTermination.delete() -- which records the disconnect when a termination
+    is removed from a Cable -- never runs.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        site = Site.objects.create(name='Test Site 1', slug='test-site-1')
+        manufacturer = Manufacturer.objects.create(name='Test Manufacturer 1', slug='test-manufacturer-1')
+        device_type = DeviceType.objects.create(
+            manufacturer=manufacturer, model='Test Device Type 1', slug='test-device-type-1'
+        )
+        role = DeviceRole.objects.create(name='Test Device Role 1', slug='test-device-role-1')
+        cls.device1 = Device.objects.create(
+            name='Device 1', site=site, device_type=device_type, role=role
+        )
+        cls.device2 = Device.objects.create(
+            name='Device 2', site=site, device_type=device_type, role=role
+        )
+        cls.interface1 = Interface.objects.create(
+            device=cls.device1, name='eth0', type=InterfaceTypeChoices.TYPE_1GE_FIXED
+        )
+        cls.interface2 = Interface.objects.create(
+            device=cls.device2, name='eth0', type=InterfaceTypeChoices.TYPE_1GE_FIXED
+        )
+        cls.interface3 = Interface.objects.create(
+            device=cls.device2, name='eth1', type=InterfaceTypeChoices.TYPE_1GE_FIXED
+        )
+        cls.rear_port = RearPort.objects.create(
+            device=cls.device2, name='Rear Port 1', type=PortTypeChoices.TYPE_8P8C, positions=4
+        )
+        cls.front_port = FrontPort.objects.create(
+            device=cls.device2, name='Front Port 1', type=PortTypeChoices.TYPE_8P8C, positions=4
+        )
+        cls.user = User.objects.create_user(username='testuser')
+
+    def _request(self):
+        request = RequestFactory().get('/')
+        request.id = uuid.uuid4()
+        request.user = self.user
+        return request
+
+    def _connect(self, termination_a, termination_b, **kwargs):
+        with event_tracking(self._request()):
+            cable = Cable(a_terminations=[termination_a], b_terminations=[termination_b], **kwargs)
+            cable.save()
+        return cable
+
+    def _updates(self, obj):
+        return ObjectChange.objects.filter(
+            changed_object_type=ObjectType.objects.get_for_model(obj),
+            changed_object_id=obj.pk,
+            action=ObjectChangeActionChoices.ACTION_UPDATE,
+        ).order_by('time')
+
+    @tag('regression')  # Ref: netbox-branching#631
+    def test_cable_deletion_records_disconnect(self):
+        cable = self._connect(self.interface1, self.interface2)
+        cable_pk = cable.pk
+
+        with event_tracking(self._request()):
+            Cable.objects.get(pk=cable_pk).delete()
+
+        for interface in (self.interface1, self.interface2):
+            # One update for the connect, one for the disconnect
+            self.assertEqual(self._updates(interface).count(), 2, f'No disconnect recorded for {interface}')
+            change = self._updates(interface).last()
+
+            # The cable attributes are cleared in the database before this is recorded, so the pre-change
+            # data is only correct if they were restored before the snapshot was taken
+            self.assertEqual(change.prechange_data['cable'], cable_pk)
+            self.assertIn(change.prechange_data['cable_end'], (CableEndChoices.SIDE_A, CableEndChoices.SIDE_B))
+
+            self.assertIsNone(change.postchange_data['cable'])
+            self.assertIsNone(change.postchange_data['cable_end'])
+            # The originating path is deleted along with the Cable, outside the changelog
+            self.assertIsNone(change.postchange_data['_path'])
+
+            self.assertIsNone(Interface.objects.get(pk=interface.pk).cable_id)
+        self.assertFalse(CablePath.objects.exists())
+
+    def test_profiled_cable_deletion_records_connector_and_positions(self):
+        cable = self._connect(self.interface1, self.rear_port, profile=CableProfileChoices.SINGLE_1C4P)
+        cable_pk = cable.pk
+        connector = Interface.objects.get(pk=self.interface1.pk).cable_connector
+        positions = Interface.objects.get(pk=self.interface1.pk).cable_positions
+        self.assertIsNotNone(connector)
+        self.assertTrue(positions)
+
+        with event_tracking(self._request()):
+            Cable.objects.get(pk=cable_pk).delete()
+
+        change = self._updates(self.interface1).last()
+        self.assertEqual(change.prechange_data['cable_connector'], connector)
+        self.assertEqual(change.prechange_data['cable_positions'], positions)
+        self.assertIsNone(change.postchange_data['cable_connector'])
+        self.assertIsNone(change.postchange_data['cable_positions'])
+
+    def test_queryset_deletion_records_disconnect(self):
+        # A queryset delete never calls Cable.delete(), so the tracking is done by CableQuerySet.delete()
+        cable = self._connect(self.interface1, self.interface2)
+        cable_pk = cable.pk
+
+        with event_tracking(self._request()):
+            Cable.objects.filter(pk=cable_pk).delete()
+
+        change = self._updates(self.interface1).last()
+        self.assertEqual(change.prechange_data['cable'], cable_pk)
+        self.assertIsNone(change.postchange_data['cable'])
+
+    def test_non_path_endpoint_termination(self):
+        # A front port carries no _path of its own; the disconnect is recorded the same way
+        cable = self._connect(self.interface1, self.front_port)
+        cable_pk = cable.pk
+
+        with event_tracking(self._request()):
+            Cable.objects.get(pk=cable_pk).delete()
+
+        change = self._updates(self.front_port).last()
+        self.assertEqual(change.prechange_data['cable'], cable_pk)
+        self.assertIsNone(change.postchange_data['cable'])
+        self.assertIsNone(FrontPort.objects.get(pk=self.front_port.pk).cable_id)
+
+    def test_termination_removal_records_disconnect(self):
+        # Removing a termination from a Cable (rather than deleting the Cable) is recorded by
+        # CableTermination.delete(); the disconnect must not be logged twice or logged as a no-op.
+        cable = self._connect(self.interface1, self.interface2)
+        cable_pk = cable.pk
+
+        request = self._request()
+        with event_tracking(request):
+            cable = Cable.objects.get(pk=cable_pk)
+            cable.b_terminations = [self.interface3]
+            cable.save()
+
+        changes = self._updates(self.interface2).filter(request_id=request.id)
+        self.assertEqual(changes.count(), 1)
+        self.assertEqual(changes[0].prechange_data['cable'], cable_pk)
+        self.assertIsNone(changes[0].postchange_data['cable'])
+
+    def test_terminating_object_deletion_records_no_update(self):
+        # The cascade from deleting the terminating object itself reaches the same handler, but the object
+        # is on its way out: it must be left alone rather than resurrected as an update.
+        self._connect(self.interface1, self.interface2)
+
+        request = self._request()
+        with event_tracking(request):
+            Interface.objects.get(pk=self.interface1.pk).delete()
+
+        self.assertFalse(self._updates(self.interface1).filter(request_id=request.id).exists())
 
 
 class VirtualDeviceContextTestCase(TestCase):
@@ -2764,6 +3551,24 @@ class VirtualDeviceContextTestCase(TestCase):
         vdc2 = VirtualDeviceContext(device=device, name="VDC 2", identifier=1, status='active')
         with self.assertRaises(ValidationError):
             vdc2.full_clean()
+
+    @tag('regression')  # Ref: #23275
+    def test_primary_ip_requires_device(self):
+        """A primary IP on the device's interface is valid only while that device is assigned."""
+        device = Device.objects.first()
+        interface = Interface.objects.create(device=device, name='Eth1/1', type='10gbase-t')
+
+        for family, address in ((4, '192.0.2.1/24'), (6, '2001:db8::1/64')):
+            field = f'primary_ip{family}'
+            ip = IPAddress.objects.create(address=address, assigned_object=interface)
+            with self.subTest(family=family):
+                VirtualDeviceContext(device=device, name='VDC 1', status='active', **{field: ip}).full_clean()
+
+                vdc = VirtualDeviceContext(name='VDC 1', status='active', **{field: ip})
+                with self.assertRaises(ValidationError) as cm:
+                    vdc.full_clean()
+                self.assertIn(field, cm.exception.message_dict)
+                self.assertIn('must belong to an interface', str(cm.exception.message_dict[field]))
 
 
 class VirtualChassisTestCase(TestCase):
@@ -2882,6 +3687,114 @@ class VirtualChassisTestCase(TestCase):
         self.assertEqual(device2.virtual_chassis, vc)
         self.assertEqual(device2.vc_position, 2)
         self.assertEqual(device2.vc_priority, 20)
+
+    @tag('regression')  # Ref: #23212
+    def test_member_removal_blocked_by_cross_chassis_lag(self):
+        """
+        Removing a device from a VirtualChassis must fail validation while any of its
+        interfaces form a LAG with another member, from either side of the LAG.
+        """
+        device1 = Device.objects.get(name='TestDevice1')
+        device2 = Device.objects.get(name='TestDevice2')
+
+        vc = VirtualChassis.objects.create(name='Test VC', master=device1)
+        Device.objects.filter(pk=device1.pk).update(virtual_chassis=vc, vc_position=1)
+        Device.objects.filter(pk=device2.pk).update(virtual_chassis=vc, vc_position=2)
+        device1.refresh_from_db()
+        device2.refresh_from_db()
+
+        lag = Interface.objects.create(device=device1, name='lag0', type=InterfaceTypeChoices.TYPE_LAG)
+        Interface.objects.create(
+            device=device2, name='eth0', type=InterfaceTypeChoices.TYPE_1GE_FIXED, lag=lag
+        )
+
+        # Both devices remain valid while in the same VC
+        device1.full_clean()
+        device2.full_clean()
+
+        # Member interface side
+        device2.virtual_chassis = None
+        device2.vc_position = None
+        with self.assertRaises(ValidationError) as cm:
+            device2.full_clean()
+        self.assertIn('eth0', str(cm.exception.error_dict['virtual_chassis']))
+
+        # LAG interface side (refresh clears the cached vc_master_for so the master guard doesn't fire first)
+        VirtualChassis.objects.filter(pk=vc.pk).update(master=device2)
+        device1.refresh_from_db()
+        device1.virtual_chassis = None
+        device1.vc_position = None
+        with self.assertRaises(ValidationError) as cm:
+            device1.full_clean()
+        self.assertIn('eth0', str(cm.exception.error_dict['virtual_chassis']))
+
+    def test_member_removal_error_lists_at_most_five_interfaces(self):
+        """
+        The cross-chassis LAG error names at most five interfaces and summarizes the rest.
+        """
+        device1 = Device.objects.get(name='TestDevice1')
+        device2 = Device.objects.get(name='TestDevice2')
+
+        vc = VirtualChassis.objects.create(name='Test VC', master=device1)
+        Device.objects.filter(pk=device1.pk).update(virtual_chassis=vc, vc_position=1)
+        Device.objects.filter(pk=device2.pk).update(virtual_chassis=vc, vc_position=2)
+        device2.refresh_from_db()
+
+        lag = Interface.objects.create(device=device1, name='lag0', type=InterfaceTypeChoices.TYPE_LAG)
+        Interface.objects.bulk_create([
+            Interface(device=device2, name=f'eth{i}', type=InterfaceTypeChoices.TYPE_1GE_FIXED, lag=lag)
+            for i in range(7)
+        ])
+
+        device2.virtual_chassis = None
+        device2.vc_position = None
+        with self.assertRaises(ValidationError) as cm:
+            device2.full_clean()
+        message = str(cm.exception.error_dict['virtual_chassis'])
+        self.assertEqual(message.count('lag0'), 5)
+        self.assertIn('(and 2 more)', message)
+
+    def test_unrelated_edit_allowed_with_existing_cross_chassis_lag(self):
+        """
+        Pre-existing cross-chassis LAG data must not block edits that leave VC membership unchanged.
+        """
+        device1 = Device.objects.get(name='TestDevice1')
+        device2 = Device.objects.get(name='TestDevice2')
+
+        vc = VirtualChassis.objects.create(name='Test VC', master=device1)
+        Device.objects.filter(pk=device1.pk).update(virtual_chassis=vc, vc_position=1)
+        lag = Interface.objects.create(device=device1, name='lag0', type=InterfaceTypeChoices.TYPE_LAG)
+        Interface.objects.create(
+            device=device2, name='eth0', type=InterfaceTypeChoices.TYPE_1GE_FIXED, lag=lag
+        )
+
+        device1.refresh_from_db()
+        device2.refresh_from_db()
+        device1.description = 'changed'
+        device1.full_clean()
+        device2.description = 'changed'
+        device2.full_clean()
+
+    def test_member_removal_allowed_with_local_lag(self):
+        """
+        A device may leave a VirtualChassis when its LAG members are all local.
+        """
+        device1 = Device.objects.get(name='TestDevice1')
+        device2 = Device.objects.get(name='TestDevice2')
+
+        vc = VirtualChassis.objects.create(name='Test VC', master=device1)
+        Device.objects.filter(pk=device1.pk).update(virtual_chassis=vc, vc_position=1)
+        Device.objects.filter(pk=device2.pk).update(virtual_chassis=vc, vc_position=2)
+        device2.refresh_from_db()
+
+        lag = Interface.objects.create(device=device2, name='lag0', type=InterfaceTypeChoices.TYPE_LAG)
+        Interface.objects.create(
+            device=device2, name='eth0', type=InterfaceTypeChoices.TYPE_1GE_FIXED, lag=lag
+        )
+
+        device2.virtual_chassis = None
+        device2.vc_position = None
+        device2.full_clean()
 
     def test_virtualchassis_duplicate_vc_position(self):
         """

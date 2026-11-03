@@ -1,5 +1,5 @@
 import decimal
-from functools import cached_property
+from functools import cached_property, partial
 
 import yaml
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
@@ -8,7 +8,7 @@ from django.contrib.postgres.indexes import GistIndex
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, router, transaction
 from django.db.models import F, ProtectedError, prefetch_related_objects
 from django.db.models.functions import Lower
 from django.db.models.signals import post_save
@@ -27,6 +27,7 @@ from netbox.config import ConfigItem
 from netbox.models import NestedLtreeGroupModel, OrganizationalModel, PrimaryModel
 from netbox.models.features import ContactsMixin, ImageAttachmentsMixin
 from netbox.models.mixins import WeightMixin
+from utilities.data import normalize_update_fields
 from utilities.exceptions import AbortRequest
 from utilities.fields import ColorField, CounterCacheField
 from utilities.prefetch import get_prefetchable_fields
@@ -244,10 +245,6 @@ class DeviceType(ImageAttachmentsMixin, PrimaryModel, WeightMixin):
         # Save a copy of u_height for validation in clean()
         self._original_u_height = self.__dict__.get('u_height')
 
-        # Save references to the original front/rear images
-        self._original_front_image = self.__dict__.get('front_image')
-        self._original_rear_image = self.__dict__.get('rear_image')
-
     @property
     def full_name(self):
         return f"{self.manufacturer} {self.model}"
@@ -388,13 +385,28 @@ class DeviceType(ImageAttachmentsMixin, PrimaryModel, WeightMixin):
             })
 
     def save(self, *args, **kwargs):
+        update_fields = normalize_update_fields(kwargs)
+        # Use the write database for the image lookup and cleanup transaction.
+        using = kwargs.get('using') or router.db_for_write(self.__class__, instance=self)
+
+        # Retrieve stored image names only for fields being saved.
+        deferred_fields = self.get_deferred_fields()
+        image_fields = [
+            field_name for field_name in ('front_image', 'rear_image')
+            if field_name not in deferred_fields and (update_fields is None or field_name in update_fields)
+        ]
+        original_images = {}
+        if image_fields and self.pk is not None:
+            original_images = DeviceType.objects.using(using).filter(pk=self.pk).values(*image_fields).first() or {}
+
+        kwargs['using'] = using
         ret = super().save(*args, **kwargs)
 
-        # Delete any previously uploaded image files that are no longer in use
-        if self._original_front_image and self.front_image != self._original_front_image:
-            default_storage.delete(self._original_front_image)
-        if self._original_rear_image and self.rear_image != self._original_rear_image:
-            default_storage.delete(self._original_rear_image)
+        # Delete replaced files after commit to preserve them on rollback.
+        # Log cleanup failures without failing an already committed save.
+        for field_name, original_name in original_images.items():
+            if original_name and getattr(self, field_name).name != original_name:
+                transaction.on_commit(partial(default_storage.delete, original_name), using=using, robust=True)
 
         return ret
 
@@ -1006,6 +1018,42 @@ class Device(
                 ).format(virtual_chassis=self.vc_master_for)
             })
 
+        # Validate cross-chassis LAGs only when virtual chassis membership changes
+        if self.pk:
+            stored_vc_id = Device.objects.filter(pk=self.pk).values_list('virtual_chassis_id', flat=True).first()
+            if self.virtual_chassis_id != stored_vc_id:
+                self.clean_vc_lag_membership()
+
+    def clean_vc_lag_membership(self, members=None):
+        """
+        Raise ValidationError if any interface would form a LAG with a device outside this device's virtual chassis.
+        `members` overrides the set of fellow chassis members (used when the chassis has not been saved yet).
+        """
+        lag_members = Interface.objects.filter(device=self, lag__isnull=False).exclude(lag__device=self)
+        lag_peers = Interface.objects.filter(lag__device=self).exclude(device=self)
+        if members is not None:
+            lag_members = lag_members.exclude(lag__device__in=members)
+            lag_peers = lag_peers.exclude(device__in=members)
+        elif self.virtual_chassis_id:
+            lag_members = lag_members.exclude(lag__device__virtual_chassis=self.virtual_chassis_id)
+            lag_peers = lag_peers.exclude(device__virtual_chassis=self.virtual_chassis_id)
+        interfaces = [
+            *lag_members.select_related('device', 'lag__device'),
+            *lag_peers.select_related('device', 'lag__device'),
+        ]
+        if interfaces:
+            # Cap the listed interfaces to keep the message readable
+            max_listed = 5
+            listed = ', '.join(f'{i.device}:{i} ({i.lag.device}:{i.lag})' for i in interfaces[:max_listed])
+            if len(interfaces) > max_listed:
+                listed += _(' (and {count} more)').format(count=len(interfaces) - max_listed)
+            raise ValidationError({
+                'virtual_chassis': _(
+                    'Virtual chassis membership cannot be changed while interfaces form a LAG with another device '
+                    'outside the virtual chassis: {interfaces}'
+                ).format(interfaces=listed)
+            })
+
     def _check_duplicate_component_names(self, components):
         """
         Check for duplicate component names after resolving {vc_position} placeholders.
@@ -1177,7 +1225,8 @@ class Device(
 
         :param if_master: If True, return VC member interfaces only if this Device is the VC master.
         """
-        filter = Q(device=self) if self.pk else Q()
+        # An unsaved device owns no interfaces. Q() would match all of them.
+        filter = Q(device=self) if self.pk else Q(pk__in=[])
         if self.virtual_chassis and (self.virtual_chassis.master == self or not if_master):
             filter |= Q(device__virtual_chassis=self.virtual_chassis, mgmt_only=False)
         return Interface.objects.filter(filter)
@@ -1404,7 +1453,7 @@ class VirtualDeviceContext(PrimaryModel):
                         "{ip} is not an IPv{family} address."
                     ).format(family=family, ip=primary_ip)
                 })
-            device_interfaces = self.device.vc_interfaces(if_master=False)
+            device_interfaces = self.device.vc_interfaces(if_master=False) if self.device_id else []
             if primary_ip.assigned_object not in device_interfaces:
                 raise ValidationError({
                     f'primary_ip{family}': _('Primary IP address must belong to an interface on the assigned device.')

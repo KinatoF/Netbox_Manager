@@ -1137,6 +1137,11 @@ class InterfaceTypeChoices(ChoiceSet):
     TYPE_INFINIBAND_NDR = 'infiniband-ndr'
     TYPE_INFINIBAND_XDR = 'infiniband-xdr'
 
+    # InfiniBand 2X
+    TYPE_INFINIBAND_HDR_2X = 'infiniband-hdr-2x'
+    TYPE_INFINIBAND_NDR_2X = 'infiniband-ndr-2x'
+    TYPE_INFINIBAND_XDR_2X = 'infiniband-xdr-2x'
+
     # InfiniBand 4X
     TYPE_INFINIBAND_SDR_4X = 'infiniband-sdr-4x'
     TYPE_INFINIBAND_DDR_4X = 'infiniband-ddr-4x'
@@ -1478,6 +1483,14 @@ class InterfaceTypeChoices(ChoiceSet):
                 Choice(TYPE_INFINIBAND_HDR, 'HDR (50 Gbps)'),
                 Choice(TYPE_INFINIBAND_NDR, 'NDR (100 Gbps)'),
                 Choice(TYPE_INFINIBAND_XDR, 'XDR (200 Gbps)'),
+            )
+        ),
+        (
+            'InfiniBand 2X',
+            (
+                Choice(TYPE_INFINIBAND_HDR_2X, 'HDR 2X (100 Gbps)'),
+                Choice(TYPE_INFINIBAND_NDR_2X, 'NDR 2X (200 Gbps)'),
+                Choice(TYPE_INFINIBAND_XDR_2X, 'XDR 2X (400 Gbps)'),
             )
         ),
         (
@@ -1837,7 +1850,10 @@ class CableProfileChoices(ChoiceSet):
     TRUNK_4C4P_SHUFFLE = 'trunk-4c4p-shuffle'
     TRUNK_4C6P = 'trunk-4c6p'
     TRUNK_4C8P = 'trunk-4c8p'
+    TRUNK_8C1P = 'trunk-8c1p'
     TRUNK_8C4P = 'trunk-8c4p'
+    TRUNK_12C1P = 'trunk-12c1p'
+    TRUNK_24C1P = 'trunk-24c1p'
     # Breakouts
     BREAKOUT_1C2P_2C1P = 'breakout-1c2p-2c1p'
     BREAKOUT_1C4P_4C1P = 'breakout-1c4p-4c1p'
@@ -1874,7 +1890,10 @@ class CableProfileChoices(ChoiceSet):
                 Choice(TRUNK_4C4P_SHUFFLE, _('4C4P trunk (shuffle)')),
                 Choice(TRUNK_4C6P, _('4C6P trunk')),
                 Choice(TRUNK_4C8P, _('4C8P trunk')),
+                Choice(TRUNK_8C1P, _('8C1P trunk')),
                 Choice(TRUNK_8C4P, _('8C4P trunk')),
+                Choice(TRUNK_12C1P, _('12C1P trunk')),
+                Choice(TRUNK_24C1P, _('24C1P trunk')),
             ),
         ),
         (
