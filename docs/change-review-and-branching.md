@@ -125,6 +125,32 @@ of developing this fork.
 5. Once the required approvals are met, the change request's status flips to **Approved**
    and the branch becomes eligible to merge. Any new sync of upstream changes into the
    branch, or a change to reviewers/policy, automatically re-evaluates this status.
+6. Approval does not merge the branch by itself. A user with the `netbox_branching.merge`
+   permission can click the **Merge now** button that appears on the change request's page
+   once it's approved (a shortcut for netbox_branching's own "Merge" button on the branch's
+   page), or merging can happen automatically - see `auto_merge` below.
+
+A review policy rule only counts approvals from members of its configured reviewer group -
+that's the point of assigning a specific group rather than letting anyone's approval count.
+If you want any of a set of users to be able to approve, put them all in the group the rule
+references (`required_approvals` still applies normally).
+
+By default, approval only unblocks the **Merge now** button - a human still clicks it. Set
+`auto_merge: True` in `configuration.py` to enqueue the merge automatically, attributed to
+the reviewer, the moment their approval brings a change request to Approved:
+
+```python
+PLUGINS_CONFIG = {
+    'change_review': {
+        'auto_merge': True,
+    },
+}
+```
+
+Auto-merge only fires from a review being submitted (the only point with a natural actor to
+attribute the merge to); a change request that becomes Approved some other way - a policy
+rule being relaxed, a reviewer being added to a group after the fact - only unblocks the
+manual button, it does not self-merge.
 
 Review policies, policy rules, change requests, and reviews always live in `main`,
 regardless of which branch is active when you create or view them - `change_review`

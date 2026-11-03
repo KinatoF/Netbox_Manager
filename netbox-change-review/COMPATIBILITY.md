@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.4   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.3   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.2   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.1   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -30,3 +31,8 @@ they always read/write against main. Note this fix is not retroactive: any
 change request, review, policy, or rule created while a branch was active
 under 0.1.0-0.1.2 remains stranded in that branch's schema and must be
 recreated from main after upgrading.
+
+0.1.4 adds a "Merge now" button to an approved change request's page, and an
+optional `auto_merge` plugin setting (off by default) to enqueue the merge
+automatically once a review brings a change request to Approved. No
+migration or behavior change for existing installs that don't use either.

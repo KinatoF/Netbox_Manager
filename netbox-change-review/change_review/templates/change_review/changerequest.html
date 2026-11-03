@@ -1,4 +1,5 @@
 {% extends 'generic/object.html' %}
+{% load i18n %}
 
 {% block content %}
 <div class="row">
@@ -13,7 +14,18 @@
           </tr>
           <tr>
             <th scope="row">Status</th>
-            <td><span class="badge text-bg-{{ object.get_status_color }}">{{ object.get_status_display }}</span></td>
+            <td>
+              <span class="badge text-bg-{{ object.get_status_color }}">{{ object.get_status_display }}</span>
+              {% if object.is_approved and perms.netbox_branching.merge_branch %}
+                <form action="{% url 'plugins:change_review:changerequest_merge' pk=object.pk %}"
+                      method="post" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-primary ms-2">
+                    <i class="mdi mdi-merge"></i> {% trans "Merge now" %}
+                  </button>
+                </form>
+              {% endif %}
+            </td>
           </tr>
           <tr>
             <th scope="row">Created by</th>

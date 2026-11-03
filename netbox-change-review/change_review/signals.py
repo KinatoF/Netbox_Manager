@@ -12,23 +12,39 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
+from netbox.plugins import get_plugin_config
+
+from .choices import ChangeRequestStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 User = get_user_model()
 
 
 def _reevaluate(change_request):
-    change_request.evaluate(save=True)
+    return change_request.evaluate(save=True)
 
 
 @receiver(post_save, sender=ChangeRequestReview)
 @receiver(post_delete, sender=ChangeRequestReview)
-def handle_review_changed(instance, **kwargs):
+def handle_review_changed(instance, signal, **kwargs):
     try:
         change_request = instance.change_request
     except ObjectDoesNotExist:
         return
-    _reevaluate(change_request)
+    changed = _reevaluate(change_request)
+
+    # Only a newly-submitted review that tips the request into Approved has a natural
+    # actor to attribute the merge to (the reviewer); a review's withdrawal (post_delete)
+    # never results in Approved, so this only ever fires on the save path.
+    if (
+        signal is post_save
+        and changed
+        and change_request.status == ChangeRequestStatusChoices.STATUS_APPROVED
+        and get_plugin_config('change_review', 'auto_merge')
+    ):
+        from .merge import enqueue_merge
+
+        enqueue_merge(change_request.branch, instance.reviewer)
 
 
 @receiver(post_save, sender=ReviewPolicyRule)

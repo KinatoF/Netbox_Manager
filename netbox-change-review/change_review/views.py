@@ -184,6 +184,40 @@ class ChangeRequestReviewSubmitView(LoginRequiredMixin, View):
         return redirect(change_request.get_absolute_url())
 
 
+@register_model_view(ChangeRequest, name='merge', path='merge')
+class ChangeRequestMergeView(LoginRequiredMixin, View):
+    """
+    Handles the "Merge now" action on an approved change request's page: a manual
+    shortcut to enqueue the branch's merge (equivalent to clicking "Merge" on the branch's
+    own page), without requiring the reviewer to go find the branch first. See merge.py
+    for the actual enqueue logic, which this shares with the optional auto_merge setting.
+    """
+    queryset = ChangeRequest.objects.all()
+
+    def post(self, request, pk):
+        from .merge import enqueue_merge
+
+        change_request = get_object_or_404(self.queryset, pk=pk)
+
+        if not request.user.has_perm('netbox_branching.merge_branch'):
+            messages.error(request, _('You do not have permission to merge branches.'))
+            return redirect(change_request.get_absolute_url())
+
+        if not change_request.is_approved:
+            messages.error(request, _('This change request has not been approved yet.'))
+            return redirect(change_request.get_absolute_url())
+
+        if enqueue_merge(change_request.branch, request.user):
+            messages.success(
+                request,
+                _('Merging of branch {branch} in progress').format(branch=change_request.branch),
+            )
+        else:
+            messages.error(request, _('This branch cannot be merged right now.'))
+
+        return redirect(change_request.get_absolute_url())
+
+
 #
 # Change request reviews
 #

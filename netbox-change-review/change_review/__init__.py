@@ -8,7 +8,7 @@ class ChangeReviewConfig(PluginConfig):
         'Policy-driven review and approval workflow for branches created with netbox-branching. '
         'Original implementation, not affiliated with or derived from NetBox Labs.'
     )
-    version = '0.1.3'
+    version = '0.1.4'
     author = 'Netbox Manager contributors'
     base_url = 'change-review'
     min_version = '4.7.0'
@@ -28,6 +28,12 @@ class ChangeReviewConfig(PluginConfig):
         # If True (the default), superusers may bypass require_branch and edit main
         # directly. Set to False for strict enforcement with no exceptions.
         'exempt_superusers': True,
+        # If True, a branch's merge is enqueued automatically, attributed to the
+        # reviewer, the moment a submitted review brings its change request to
+        # Approved. If False (the default), approval only unblocks the "Merge now"
+        # button on the change request page - a human still has to click it (or
+        # merge the branch directly, as always).
+        'auto_merge': False,
     }
     middleware = [
         'change_review.middleware.RequireBranchMiddleware',
