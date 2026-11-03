@@ -65,7 +65,9 @@ yarn-error.log*
 .vscode/
 .python-version
 
-# Python package build artifacts
+# Python package build artifacts (repo root and sub-packages like netbox-change-review/)
 /dist/
 /build/
+netbox-change-review/dist/
+netbox-change-review/build/
 *.egg-info/
