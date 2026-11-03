@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-change-review"
-version = "0.1.0"
+version = "0.1.1"
 authors = [
     {name = "Netbox Manager contributors"},
 ]
@@ -34,3 +34,15 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/KinatoF/Netbox_Manager"
+
+[tool.setuptools.packages.find]
+include = ["change_review*"]
+
+[tool.setuptools.package-data]
+# setuptools' automatic package discovery only picks up .py files; templates
+# (and any other non-Python assets the plugin ships) must be listed
+# explicitly or they're silently dropped from built wheels/sdists - this bit
+# a real offline install (TemplateDoesNotExist) despite `pip install -e .`
+# working fine locally, since editable installs just add the source tree to
+# sys.path and never hit this filtering at all.
+change_review = ["templates/**/*.html"]
