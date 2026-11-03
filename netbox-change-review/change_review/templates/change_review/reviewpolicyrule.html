@@ -1,0 +1,27 @@
+{% extends 'generic/object.html' %}
+
+{% block content %}
+<div class="row">
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">Review Policy Rule</h5>
+      <div class="card-body">
+        <table class="table table-hover attr-table">
+          <tr>
+            <th scope="row">Policy</th>
+            <td><a href="{{ object.policy.get_absolute_url }}">{{ object.policy }}</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Reviewer group</th>
+            <td><a href="{{ object.reviewer_group.get_absolute_url }}">{{ object.reviewer_group }}</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Required approvals</th>
+            <td>{{ object.required_approvals }}</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock content %}
