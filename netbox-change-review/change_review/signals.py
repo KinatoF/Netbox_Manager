@@ -6,6 +6,13 @@ Keeps ChangeRequest.status in sync with:
 * reviewer group membership changes
 * the associated branch receiving new changes from main (which renders
   existing reviews stale, per netbox_branching's `post_sync` signal)
+
+Once a change request reaches Approved, the last three of those are treated as indirect/
+environmental: something changed elsewhere, not a decision about *this* change request.
+They're only allowed to promote (Needs review -> Approved), never to demote an
+already-Approved request - see _reevaluate_without_demoting_approval(). Only a direct
+action can still revert approval: a new review explicitly requesting changes, or the
+branch itself receiving new changes (which makes the approving review stale).
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -22,6 +29,22 @@ User = get_user_model()
 
 def _reevaluate(change_request):
     return change_request.evaluate(save=True)
+
+
+def _reevaluate_without_demoting_approval(change_request):
+    """
+    Like _reevaluate(), but for triggers that reflect a change elsewhere (a rule's
+    requirements, a policy's enabled state, a reviewer's group membership) rather than a
+    direct action on this change request or its branch. An already-Approved change
+    request is left untouched if the change would otherwise demote it - approval, once
+    reached, shouldn't evaporate because something unrelated moved. Promotion (Needs
+    review -> Approved) still happens normally.
+    """
+    if change_request.status == ChangeRequestStatusChoices.STATUS_APPROVED:
+        approved, _rejected, _results = change_request.compliance()
+        if not approved:
+            return False
+    return _reevaluate(change_request)
 
 
 @receiver(post_save, sender=ChangeRequestReview)
@@ -51,7 +74,7 @@ def handle_review_changed(instance, signal, **kwargs):
 @receiver(post_delete, sender=ReviewPolicyRule)
 def handle_rule_changed(instance, **kwargs):
     for change_request in ChangeRequest.objects.filter(policies=instance.policy).distinct():
-        _reevaluate(change_request)
+        _reevaluate_without_demoting_approval(change_request)
 
 
 @receiver(post_save, sender=ReviewPolicy)
@@ -59,7 +82,7 @@ def handle_policy_changed(instance, **kwargs):
     # Covers, in particular, a policy being enabled/disabled: change requests using it
     # must be reevaluated immediately, not just the next time something else touches them.
     for change_request in instance.change_requests.all():
-        _reevaluate(change_request)
+        _reevaluate_without_demoting_approval(change_request)
 
 
 @receiver(m2m_changed, sender=User.groups.through)
@@ -69,7 +92,7 @@ def handle_group_membership_changed(action, **kwargs):
     for change_request in ChangeRequest.objects.filter(
         policies__rules__isnull=False
     ).distinct():
-        _reevaluate(change_request)
+        _reevaluate_without_demoting_approval(change_request)
 
 
 @receiver(m2m_changed, sender=ChangeRequest.policies.through)

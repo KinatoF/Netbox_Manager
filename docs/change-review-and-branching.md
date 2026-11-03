@@ -123,8 +123,13 @@ of developing this fork.
    policies by default).
 4. Reviewers submit their review directly from the change request's page.
 5. Once the required approvals are met, the change request's status flips to **Approved**
-   and the branch becomes eligible to merge. Any new sync of upstream changes into the
-   branch, or a change to reviewers/policy, automatically re-evaluates this status.
+   and the branch becomes eligible to merge. Approval is sticky: a change elsewhere (a
+   rule's requirements, a policy being disabled, a reviewer losing group membership -
+   e.g. via an LDAP/SSO group sync) can still *promote* a request to Approved, but never
+   demotes one that's already there. Only a direct action can still revert it - a new
+   review explicitly requesting changes, or the branch itself receiving new changes
+   (which renders the approving review stale, since it wasn't made against the latest
+   diff).
 6. Approval does not merge the branch by itself. A user with the `netbox_branching.merge`
    permission can click the **Merge now** button that appears on the change request's page
    once it's approved (a shortcut for netbox_branching's own "Merge" button on the branch's
