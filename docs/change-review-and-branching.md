@@ -126,6 +126,16 @@ of developing this fork.
    and the branch becomes eligible to merge. Any new sync of upstream changes into the
    branch, or a change to reviewers/policy, automatically re-evaluates this status.
 
+Review policies, policy rules, change requests, and reviews always live in `main`,
+regardless of which branch is active when you create or view them - `change_review`
+exempts its own models from `netbox_branching`'s per-branch schema routing (see
+[`branching.py`](../netbox-change-review/change_review/branching.py)). This is
+intentional: they are governance/workflow metadata *about* a branch, not data that
+should diverge per branch, and the merge gate itself reads `branch.change_request`
+from `main` while evaluating whether a branch may be merged. One practical effect: you
+can create, edit, and review a change request for a branch without ever activating
+that branch yourself.
+
 ## 6. Protecting main (optional)
 
 By default, users can still edit data directly without ever creating a branch. To make

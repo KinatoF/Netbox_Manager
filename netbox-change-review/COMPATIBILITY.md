@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.3   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.2   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.1   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.0   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -16,3 +17,16 @@ raised `TemplateDoesNotExist` after a real (non-editable) wheel install. Fixed i
 auto-resolving that path, which didn't exist. Visiting a policy rule's detail
 page (`/plugins/change-review/rules/<id>/`) raised `TemplateDoesNotExist`.
 Fixed in 0.1.2.
+
+Through 0.1.2, this plugin's own models (`ReviewPolicy`, `ReviewPolicyRule`,
+`ChangeRequest`, `ChangeRequestReview`) were unintentionally branch-aware, like
+ordinary inventory data tracked by `netbox-branching`. Objects created or
+edited while a branch other than main was active were written to that
+branch's own schema and vanished from view after switching back to main (or
+to any other branch) - and the merge gate itself could silently stop seeing a
+branch's change request, since it reads `branch.change_request` from main.
+Fixed in 0.1.3, which exempts these models from per-branch schema routing so
+they always read/write against main. Note this fix is not retroactive: any
+change request, review, policy, or rule created while a branch was active
+under 0.1.0-0.1.2 remains stranded in that branch's schema and must be
+recreated from main after upgrading.
