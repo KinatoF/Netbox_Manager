@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.7   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.6   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.5   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.4   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -61,3 +62,10 @@ button. The "Merge now" button now always shows (for users with the
 via tooltip, rather than only appearing once already approved. Purely a
 template/view change: `ChangeRequest.compliance()` gained an `approvers`
 key per rule result; no migration required.
+
+0.1.7 restyles the review form's Approve/Request changes/Comment control:
+it now uses Bootstrap's own btn-group/btn-check toggle-button pattern
+instead of a hand-rolled CSS component, so it reads as a native NetBox
+control and the selected option fills solid with its semantic color
+(green/red/cyan) rather than just an outline. Purely a widget template
+change; no migration required.

@@ -1,12 +1,13 @@
-<div class="cr-segmented">
+<div class="btn-group w-100" role="group">
 {% for group, options, index in widget.optgroups %}
   {% for option in options %}
     <input type="{{ option.type }}"
            name="{{ option.name }}"
            {% if option.value != None %}value="{{ option.value|stringformat:'s' }}"{% endif %}
+           class="btn-check"
            {% include "django/forms/widgets/attrs.html" with widget=option %}>
     <label {% if option.attrs.id %}for="{{ option.attrs.id }}"{% endif %}
-           class="cr-seg-{{ option.value }}">
+           class="btn btn-outline-{% if option.value == 'approved' %}success{% elif option.value == 'rejected' %}danger{% else %}info{% endif %}">
       {% if option.value == 'approved' %}
         <i class="mdi mdi-check-bold"></i>
       {% elif option.value == 'rejected' %}
