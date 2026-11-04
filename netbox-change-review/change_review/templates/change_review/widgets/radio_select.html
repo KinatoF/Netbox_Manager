@@ -1,13 +1,21 @@
+<div class="cr-segmented">
 {% for group, options, index in widget.optgroups %}
   {% for option in options %}
-    <div class="form-check form-check-inline">
-      <input type="{{ option.type }}"
-             name="{{ option.name }}"
-             {% if option.value != None %}value="{{ option.value|stringformat:'s' }}"{% endif %}
-             {% include "django/forms/widgets/attrs.html" with widget=option %}
-             class="form-check-input">
-      <label {% if option.attrs.id %}for="{{ option.attrs.id }}"{% endif %}
-             class="form-check-label">{{ option.label }}</label>
-    </div>
+    <input type="{{ option.type }}"
+           name="{{ option.name }}"
+           {% if option.value != None %}value="{{ option.value|stringformat:'s' }}"{% endif %}
+           {% include "django/forms/widgets/attrs.html" with widget=option %}>
+    <label {% if option.attrs.id %}for="{{ option.attrs.id }}"{% endif %}
+           class="cr-seg-{{ option.value }}">
+      {% if option.value == 'approved' %}
+        <i class="mdi mdi-check-bold"></i>
+      {% elif option.value == 'rejected' %}
+        <i class="mdi mdi-close-thick"></i>
+      {% else %}
+        <i class="mdi mdi-comment-text-outline"></i>
+      {% endif %}
+      {{ option.label }}
+    </label>
   {% endfor %}
 {% endfor %}
+</div>

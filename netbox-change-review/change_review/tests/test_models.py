@@ -71,6 +71,21 @@ class ChangeRequestEvaluationTestCase(TestCase):
         change_request.refresh_from_db()
         self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
 
+    def test_compliance_rule_results_list_approving_members(self):
+        # Used by the change request page to show who approved each rule (avatars),
+        # not just a count - see ChangeRequestView.get_extra_context().
+        change_request = self._make_change_request()
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.carol, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        _approved, _rejected, rule_results = change_request.compliance()
+        self.assertEqual(len(rule_results), 1)
+        self.assertEqual(rule_results[0]['approvers'], [self.alice])
+        self.assertEqual(rule_results[0]['approved'], 1)
+
     def test_approval_from_non_member_does_not_count(self):
         change_request = self._make_change_request()
         ChangeRequestReview.objects.create(

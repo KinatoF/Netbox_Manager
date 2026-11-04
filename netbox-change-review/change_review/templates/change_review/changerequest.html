@@ -2,138 +2,247 @@
 {% load i18n %}
 
 {% block content %}
-<div class="row">
-  <div class="col col-md-6">
+<style>
+  /* Small additions this page needs on top of NetBox's own Bootstrap theme:
+     a horizontally-overlapping avatar stack, and a segmented control for the
+     review form (NetBox has no built-in component for either). */
+  .cr-avatar {
+    width: 26px; height: 26px; font-size: .68rem; font-weight: 700; color: #fff;
+    border: 2px solid var(--tblr-card-bg, #fff); margin-left: -8px; flex: none;
+  }
+  .cr-avatar:first-child { margin-left: 0; }
+  .cr-avatar.cr-avatar-pending {
+    background: transparent !important; color: var(--bs-secondary-color);
+    border-style: dashed; border-color: var(--bs-border-color);
+  }
+  .cr-segmented { display: flex; gap: .5rem; }
+  .cr-segmented input { position: absolute; opacity: 0; pointer-events: none; }
+  .cr-segmented label {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: .4rem;
+    border: 1.5px solid var(--bs-border-color); border-radius: .375rem; padding: .5rem .25rem;
+    font-size: .85rem; font-weight: 600; cursor: pointer; color: var(--bs-secondary-color); margin: 0;
+  }
+  .cr-segmented input:checked + label.cr-seg-approved { border-color: var(--bs-success); background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
+  .cr-segmented input:checked + label.cr-seg-rejected { border-color: var(--bs-danger); background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
+  .cr-segmented input:checked + label.cr-seg-commented { border-color: var(--bs-info); background: var(--bs-info-bg-subtle); color: var(--bs-info-text-emphasis); }
+</style>
+
+<div class="row mb-3">
+  <div class="col col-md-7">
     <div class="card">
-      <h5 class="card-header">Change Request</h5>
+      <div class="card-body bg-{{ hero_color }}-subtle border-bottom border-{{ hero_color }}-subtle">
+        <div class="d-flex align-items-start gap-3">
+          <i class="mdi mdi-{{ hero_icon }} text-{{ hero_color }}" style="font-size: 2rem; line-height: 1"></i>
+          <div class="flex-grow-1">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <span class="fs-5 fw-bold text-{{ hero_color }}-emphasis">{{ object.get_status_display }}</span>
+              {% if is_approved %}
+                <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="bottom"
+                      title="{% trans 'An indirect change elsewhere (a rule, a policy, a reviewer group) can no longer revert this status. Only a new review requesting changes, or the branch receiving new changes, can still do that.' %}">
+                  <i class="mdi mdi-lock-outline"></i> {% trans "Locked" %}
+                </span>
+              {% endif %}
+              {% if auto_merge_enabled %}
+                <span class="badge text-bg-info-subtle text-info-emphasis">
+                  <i class="mdi mdi-source-merge"></i> {% trans "Auto-merge enabled" %}
+                </span>
+              {% endif %}
+            </div>
+            <div class="text-secondary mt-1">{{ hero_subtitle }}</div>
+          </div>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          {% if can_merge_perm %}
+            {% if is_approved %}
+              <form action="{% url 'plugins:change_review:changerequest_merge' pk=object.pk %}" method="post" class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-primary">
+                  <i class="mdi mdi-source-merge"></i> {% trans "Merge now" %}
+                </button>
+              </form>
+            {% else %}
+              <span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" data-bs-placement="bottom"
+                    title="{{ merge_blocked_reason }}">
+                <button type="button" class="btn btn-sm btn-primary disabled" aria-disabled="true">
+                  <i class="mdi mdi-source-merge"></i> {% trans "Merge now" %}
+                </button>
+              </span>
+            {% endif %}
+          {% endif %}
+          <a href="{{ object.branch.get_absolute_url }}" class="btn btn-sm btn-outline-secondary">
+            <i class="mdi mdi-source-branch"></i> {% trans "View branch" %}
+          </a>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="cr-copy-link">
+            <i class="mdi mdi-link-variant"></i> {% trans "Copy link" %}
+          </button>
+        </div>
+      </div>
       <div class="card-body">
-        <table class="table table-hover attr-table">
+        <table class="table table-hover attr-table mb-0">
           <tr>
-            <th scope="row">Branch</th>
+            <th scope="row">{% trans "Branch" %}</th>
             <td><a href="{{ object.branch.get_absolute_url }}">{{ object.branch }}</a></td>
           </tr>
           <tr>
-            <th scope="row">Status</th>
-            <td>
-              <span class="badge text-bg-{{ object.get_status_color }}">{{ object.get_status_display }}</span>
-              {% if object.is_approved and perms.netbox_branching.merge_branch %}
-                <form action="{% url 'plugins:change_review:changerequest_merge' pk=object.pk %}"
-                      method="post" class="d-inline">
-                  {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-primary ms-2">
-                    <i class="mdi mdi-merge"></i> {% trans "Merge now" %}
-                  </button>
-                </form>
-              {% endif %}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Created by</th>
+            <th scope="row">{% trans "Created by" %}</th>
             <td>{{ object.created_by|default:"—" }}</td>
           </tr>
           <tr>
-            <th scope="row">Policies</th>
+            <th scope="row">{% trans "Policies" %}</th>
             <td>
               {% for policy in object.policies.all %}
                 <a href="{{ policy.get_absolute_url }}">{{ policy }}</a>{% if not forloop.last %}, {% endif %}
               {% empty %}
-                <span class="text-muted">None assigned</span>
+                <span class="text-muted">{% trans "None assigned" %}</span>
               {% endfor %}
             </td>
           </tr>
         </table>
         {% if object.description %}
-          <h6>Description</h6>
-          <p>{{ object.description|linebreaksbr }}</p>
+          <h6 class="mt-3">{% trans "Description" %}</h6>
+          <p class="mb-0">{{ object.description|linebreaksbr }}</p>
         {% endif %}
       </div>
     </div>
 
     <div class="card">
-      <h5 class="card-header">Policy Compliance</h5>
+      <h5 class="card-header">{% trans "Policy Compliance" %}</h5>
       <div class="card-body">
         {% if rule_results %}
-          <table class="table table-hover">
-            <thead>
-              <tr>
-                <th>Policy</th>
-                <th>Reviewer group</th>
-                <th>Required</th>
-                <th>Approved</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for result in rule_results %}
-                <tr>
-                  <td><a href="{{ result.rule.policy.get_absolute_url }}">{{ result.rule.policy }}</a></td>
-                  <td>{{ result.rule.reviewer_group }}</td>
-                  <td>{{ result.required }}</td>
-                  <td>{{ result.approved }}</td>
-                  <td>
-                    {% if result.satisfied %}
-                      <span class="text-success"><i class="mdi mdi-check-bold"></i> Satisfied</span>
-                    {% else %}
-                      <span class="text-danger"><i class="mdi mdi-close-thick"></i> Not satisfied</span>
-                    {% endif %}
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          {% for result in rule_results %}
+            <div class="d-flex flex-column gap-2{% if not forloop.last %} mb-3 pb-3 border-bottom{% endif %}">
+              <div class="d-flex align-items-center gap-2">
+                {% if result.satisfied %}
+                  <i class="mdi mdi-check-circle text-success"></i>
+                {% else %}
+                  <i class="mdi mdi-circle-outline text-muted"></i>
+                {% endif %}
+                <span class="fw-semibold flex-grow-1">
+                  <a href="{{ result.rule.policy.get_absolute_url }}" class="text-reset text-decoration-none">{{ result.rule.policy }}</a>
+                  — {{ result.rule.reviewer_group }}
+                </span>
+                <span class="text-secondary small">{{ result.approved }} / {{ result.required }}</span>
+              </div>
+              <div class="progress" style="height: 6px">
+                <div class="progress-bar bg-{% if result.satisfied %}success{% else %}warning{% endif %}"
+                     style="width: {{ result.progress_pct }}%"></div>
+              </div>
+              {% if result.avatars %}
+                <div class="d-flex">
+                  {% for avatar in result.avatars %}
+                    <span class="cr-avatar rounded-circle d-inline-flex align-items-center justify-content-center"
+                          style="background: {{ avatar.color }}" data-bs-toggle="tooltip" title="{{ avatar.name }}">
+                      {{ avatar.initials }}
+                    </span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+          {% endfor %}
         {% else %}
-          <p class="text-muted">
-            No policy rules apply to this change request. It will remain in <strong>Needs review</strong>
-            until at least one enabled policy with rules is assigned to it.
+          <p class="text-muted mb-0">
+            {% trans "No policy rules apply to this change request. It will remain in" %} <strong>{% trans "Needs review" %}</strong>
+            {% trans "until at least one enabled policy with rules is assigned to it." %}
           </p>
         {% endif %}
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-body">
+        <a class="d-flex align-items-center justify-content-between text-reset text-decoration-none" data-bs-toggle="collapse" href="#cr-diff-detail" role="button">
+          <span class="fw-semibold">
+            <i class="mdi mdi-file-compare"></i>
+            {% blocktrans count counter=unmerged_changes_count %}{{ counter }} change in the branch{% plural %}{{ counter }} changes in the branch{% endblocktrans %}
+          </span>
+          <i class="mdi mdi-chevron-down"></i>
+        </a>
+        <div class="collapse mt-2" id="cr-diff-detail">
+          {% if unmerged_changes_count %}
+            <p class="text-muted small mb-0">
+              {% trans "See the branch's changelog for the full list of changes." %}
+              <a href="{{ object.branch.get_absolute_url }}">{% trans "View branch" %}</a>
+            </p>
+          {% else %}
+            <p class="text-muted small mb-0">{% trans "No unmerged changes." %}</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
   </div>
 
-  <div class="col col-md-6">
+  <div class="col col-md-5">
     <div class="card">
-      <h5 class="card-header">Submit a Review</h5>
+      <h5 class="card-header">{% trans "Submit a Review" %}</h5>
       <div class="card-body">
         <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
           {% csrf_token %}
-          {{ review_form.as_div }}
-          <button type="submit" class="btn btn-primary mt-2">Submit Review</button>
+          <div class="mb-3">
+            {{ review_form.status }}
+            {{ review_form.status.errors }}
+          </div>
+          <div>
+            <label for="{{ review_form.comment.id_for_label }}" class="form-label">{{ review_form.comment.label }}</label>
+            {{ review_form.comment }}
+            {{ review_form.comment.errors }}
+          </div>
+          <button type="submit" class="btn btn-primary mt-3">{% trans "Submit Review" %}</button>
         </form>
       </div>
     </div>
 
     <div class="card">
-      <h5 class="card-header">Reviews</h5>
+      <h5 class="card-header">{% trans "Reviews" %}</h5>
       <div class="card-body">
         {% if reviews %}
-          <table class="table table-hover">
-            <thead>
-              <tr>
-                <th>Reviewer</th>
-                <th>Status</th>
-                <th>Comment</th>
-                <th>Submitted</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for review, is_current in reviews %}
-                <tr{% if not is_current %} class="text-muted"{% endif %}>
-                  <td>{{ review.reviewer }}</td>
-                  <td><span class="badge text-bg-{{ review.get_status_color }}">{{ review.get_status_display }}</span></td>
-                  <td>{{ review.comment|default:"—" }}</td>
-                  <td>{{ review.created }}</td>
-                  <td>{% if not is_current %}<span class="badge text-bg-secondary">Stale</span>{% endif %}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          {% for entry in reviews %}
+            <div class="d-flex gap-2{% if not forloop.last %} mb-3 pb-3 border-bottom{% endif %}{% if not entry.is_current %} opacity-50{% endif %}">
+              <span class="cr-avatar rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                    style="width: 30px; height: 30px; margin-left: 0; background: {{ entry.avatar.color }}">
+                {{ entry.avatar.initials }}
+              </span>
+              <div class="flex-grow-1">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <strong>{{ entry.review.reviewer }}</strong>
+                  <span class="badge text-bg-{{ entry.review.get_status_color }}">{{ entry.review.get_status_display }}</span>
+                  {% if not entry.is_current %}
+                    <span class="badge text-bg-secondary" data-bs-toggle="tooltip"
+                          title="{% trans 'The branch received new changes after this review was submitted, so it no longer counts.' %}">
+                      {% trans "Outdated" %}
+                    </span>
+                  {% endif %}
+                  <span class="text-muted small ms-auto">{{ entry.review.created }}</span>
+                </div>
+                {% if entry.review.comment %}
+                  <div class="bg-body-tertiary rounded p-2 mt-1 small">{{ entry.review.comment }}</div>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
         {% else %}
-          <p class="text-muted">No reviews have been submitted yet.</p>
+          <p class="text-muted mb-0">{% trans "No reviews have been submitted yet." %}</p>
         {% endif %}
       </div>
     </div>
   </div>
 </div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var btn = document.getElementById('cr-copy-link');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var done = function () {
+        var original = btn.innerHTML;
+        btn.innerHTML = '<i class="mdi mdi-check"></i> {% trans "Copied" %}';
+        setTimeout(function () { btn.innerHTML = original; }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(window.location.href).then(done).catch(done);
+      } else {
+        done();
+      }
+    });
+  });
+</script>
 {% endblock content %}

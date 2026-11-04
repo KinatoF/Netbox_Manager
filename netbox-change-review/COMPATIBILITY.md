@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.6   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.5   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.4   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.3   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -48,3 +49,15 @@ still *promote* a request to Approved, but never demotes one that's already
 there - only a new review explicitly requesting changes, or the branch
 itself receiving new changes, can still revert approval. No migration
 required.
+
+0.1.6 redesigns the change request detail page: a colored status banner
+(with a "Locked" badge once sticky-approval applies, and an "Auto-merge
+enabled" badge when that setting is on), policy compliance shown as a
+progress bar with reviewer avatars per rule instead of a flat table,
+reviews shown as a timeline with avatars and an explained "Outdated" badge
+on stale ones, an unmerged-changes count for the branch, and a "Copy link"
+button. The "Merge now" button now always shows (for users with the
+`netbox_branching.merge_branch` permission) and explains why it's disabled
+via tooltip, rather than only appearing once already approved. Purely a
+template/view change: `ChangeRequest.compliance()` gained an `approvers`
+key per rule result; no migration required.

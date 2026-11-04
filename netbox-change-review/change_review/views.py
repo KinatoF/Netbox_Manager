@@ -3,13 +3,21 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext
 from django.views.generic import View
 
+from netbox.plugins import get_plugin_config
 from netbox.views import generic
 from utilities.views import register_model_view
 
 from . import filtersets, forms, tables
+from .avatars import avatar_for
+from .choices import ReviewStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
+
+
+def _display_name(user):
+    return user.get_full_name() or user.username
 
 #
 # Review policies
@@ -119,16 +127,74 @@ class ChangeRequestView(generic.ObjectView):
 
     def get_extra_context(self, request, instance):
         approved, rejected, rule_results = instance.compliance()
-        current_review_ids = {review.pk for review in instance.current_reviews()}
+        current_reviews = instance.current_reviews()
+        current_review_ids = {review.pk for review in current_reviews}
+
+        for result in rule_results:
+            result['progress_pct'] = (
+                100 if result['required'] <= 0 else min(100, round(100 * result['approved'] / result['required']))
+            )
+            result['avatars'] = [
+                {**avatar_for(user), 'name': _display_name(user)} for user in result['approvers']
+            ]
+
+        reviews = [
+            {
+                'review': review,
+                'is_current': review.pk in current_review_ids,
+                'avatar': avatar_for(review.reviewer),
+            }
+            for review in instance.reviews.select_related('reviewer').all()
+        ]
+
+        satisfied_count = sum(1 for result in rule_results if result['satisfied'])
+        total_rules = len(rule_results)
+
+        if rejected:
+            rejecting_review = next(
+                (review for review in current_reviews if review.status == ReviewStatusChoices.STATUS_REJECTED), None,
+            )
+            hero_subtitle = (
+                _('Changes requested by %(reviewer)s.') % {'reviewer': _display_name(rejecting_review.reviewer)}
+                if rejecting_review else _('Changes requested.')
+            )
+        elif total_rules == 0:
+            hero_subtitle = _('No policy rules apply to this change request yet.')
+        else:
+            hero_subtitle = ngettext(
+                'Satisfies %(satisfied)s of %(total)s assigned policy rule.',
+                'Satisfies %(satisfied)s of %(total)s assigned policy rules.',
+                total_rules,
+            ) % {'satisfied': satisfied_count, 'total': total_rules}
+
+        if rejected:
+            hero_color, hero_icon = 'danger', 'close-circle'
+        elif approved:
+            hero_color, hero_icon = 'success', 'check-circle'
+        else:
+            hero_color, hero_icon = 'warning', 'clock-outline'
+
+        can_merge_perm = request.user.has_perm('netbox_branching.merge_branch')
+        merge_blocked_reason = None
+        if can_merge_perm and not approved:
+            merge_blocked_reason = (
+                _('This change request has changes requested and cannot be merged.') if rejected
+                else _('This change request has not been approved yet.')
+            )
+
         return {
-            'reviews': [
-                (review, review.pk in current_review_ids)
-                for review in instance.reviews.select_related('reviewer').all()
-            ],
+            'reviews': reviews,
             'rule_results': rule_results,
             'is_approved': approved,
             'is_rejected': rejected,
             'review_form': forms.ChangeRequestReviewForm(),
+            'hero_subtitle': hero_subtitle,
+            'hero_color': hero_color,
+            'hero_icon': hero_icon,
+            'can_merge_perm': can_merge_perm,
+            'merge_blocked_reason': merge_blocked_reason,
+            'auto_merge_enabled': get_plugin_config('change_review', 'auto_merge'),
+            'unmerged_changes_count': instance.branch.get_unmerged_changes().count(),
         }
 
 

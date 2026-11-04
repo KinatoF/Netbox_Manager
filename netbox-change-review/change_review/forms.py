@@ -146,7 +146,7 @@ class ChangeRequestReviewForm(forms.ModelForm):
         model = ChangeRequestReview
         fields = ('status', 'comment')
         widgets = {
-            'comment': forms.Textarea(attrs={'rows': 3}),
+            'comment': forms.Textarea(attrs={'rows': 3, 'class': 'form-control'}),
         }
 
     def __init__(self, *args, **kwargs):

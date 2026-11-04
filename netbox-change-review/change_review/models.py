@@ -192,15 +192,14 @@ class ChangeRequest(NetBoxModel):
         rule_results = []
         all_satisfied = True
         for rule in rules:
-            group_member_ids = set(
-                rule.reviewer_group.users.filter(pk__in=approver_ids_by_status).values_list('pk', flat=True)
-            )
-            satisfied = len(group_member_ids) >= rule.required_approvals
+            approvers = list(rule.reviewer_group.users.filter(pk__in=approver_ids_by_status))
+            satisfied = len(approvers) >= rule.required_approvals
             all_satisfied = all_satisfied and satisfied
             rule_results.append({
                 'rule': rule,
                 'required': rule.required_approvals,
-                'approved': len(group_member_ids),
+                'approved': len(approvers),
+                'approvers': approvers,
                 'satisfied': satisfied,
             })
 
