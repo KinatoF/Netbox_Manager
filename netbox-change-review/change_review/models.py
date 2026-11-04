@@ -209,7 +209,14 @@ class ChangeRequest(NetBoxModel):
         """
         Recompute this change request's status from its current reviews and assigned
         policies. Returns True if the status changed.
+
+        A no-op once Merged: that status is set only by the branch actually being
+        merged (see signals.handle_branch_merged) and is terminal - nothing about
+        reviews, rules, or policies can move a change request off of it afterward.
         """
+        if self.status == ChangeRequestStatusChoices.STATUS_MERGED:
+            return False
+
         approved, rejected, _results = self.compliance()
 
         if rejected:
@@ -229,6 +236,10 @@ class ChangeRequest(NetBoxModel):
     @property
     def is_approved(self):
         return self.status == ChangeRequestStatusChoices.STATUS_APPROVED
+
+    @property
+    def is_merged(self):
+        return self.status == ChangeRequestStatusChoices.STATUS_MERGED
 
 
 class ChangeRequestReview(NetBoxModel):

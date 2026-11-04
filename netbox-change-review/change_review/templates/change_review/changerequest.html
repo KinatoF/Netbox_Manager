@@ -1,5 +1,6 @@
 {% extends 'generic/object.html' %}
 {% load i18n %}
+{% load helpers %}
 
 {% block content %}
 <style>
@@ -26,7 +27,7 @@
           <div class="flex-grow-1">
             <div class="d-flex align-items-center gap-2 flex-wrap">
               <span class="fs-5 fw-bold text-{{ hero_color }}-emphasis">{{ object.get_status_display }}</span>
-              {% if is_approved %}
+              {% if is_approved and not is_merged %}
                 <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="bottom"
                       title="{% trans 'An indirect change elsewhere (a rule, a policy, a reviewer group) can no longer revert this status. Only a new review requesting changes, or the branch receiving new changes, can still do that.' %}">
                   <i class="mdi mdi-lock-outline"></i> {% trans "Locked" %}
@@ -38,11 +39,21 @@
                 </span>
               {% endif %}
             </div>
-            <div class="text-secondary mt-1">{{ hero_subtitle }}</div>
+            <div class="text-secondary mt-1">
+              {% if is_merged %}
+                {% if object.branch.merged_time %}
+                  {% blocktrans with when=object.branch.merged_time|isodatetime:"minutes" %}Merged into main on {{ when }}.{% endblocktrans %}
+                {% else %}
+                  {% trans "Merged into main." %}
+                {% endif %}
+              {% else %}
+                {{ hero_subtitle }}
+              {% endif %}
+            </div>
           </div>
         </div>
         <div class="d-flex gap-2 mt-3">
-          {% if can_merge_perm %}
+          {% if can_merge_perm and not is_merged %}
             {% if is_approved %}
               <form action="{% url 'plugins:change_review:changerequest_merge' pk=object.pk %}" method="post" class="d-inline">
                 {% csrf_token %}
@@ -143,16 +154,22 @@
         <a class="d-flex align-items-center justify-content-between text-reset text-decoration-none" data-bs-toggle="collapse" href="#cr-diff-detail" role="button">
           <span class="fw-semibold">
             <i class="mdi mdi-file-compare"></i>
-            {% blocktrans count counter=unmerged_changes_count %}{{ counter }} change in the branch{% plural %}{{ counter }} changes in the branch{% endblocktrans %}
+            {% if is_merged %}
+              {% blocktrans count counter=changes_count %}{{ counter }} change merged into main{% plural %}{{ counter }} changes merged into main{% endblocktrans %}
+            {% else %}
+              {% blocktrans count counter=changes_count %}{{ counter }} change in the branch{% plural %}{{ counter }} changes in the branch{% endblocktrans %}
+            {% endif %}
           </span>
           <i class="mdi mdi-chevron-down"></i>
         </a>
         <div class="collapse mt-2" id="cr-diff-detail">
-          {% if unmerged_changes_count %}
+          {% if changes_count %}
             <p class="text-muted small mb-0">
               {% trans "See the branch's changelog for the full list of changes." %}
               <a href="{{ object.branch.get_absolute_url }}">{% trans "View branch" %}</a>
             </p>
+          {% elif is_merged %}
+            <p class="text-muted small mb-0">{% trans "No changes were merged." %}</p>
           {% else %}
             <p class="text-muted small mb-0">{% trans "No unmerged changes." %}</p>
           {% endif %}
@@ -165,19 +182,26 @@
     <div class="card">
       <h5 class="card-header">{% trans "Submit a Review" %}</h5>
       <div class="card-body">
-        <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
-          {% csrf_token %}
-          <div class="mb-3">
-            {{ review_form.status }}
-            {{ review_form.status.errors }}
-          </div>
-          <div>
-            <label for="{{ review_form.comment.id_for_label }}" class="form-label">{{ review_form.comment.label }}</label>
-            {{ review_form.comment }}
-            {{ review_form.comment.errors }}
-          </div>
-          <button type="submit" class="btn btn-primary mt-3">{% trans "Submit Review" %}</button>
-        </form>
+        {% if is_merged %}
+          <p class="text-muted mb-0">
+            <i class="mdi mdi-check-decagram"></i>
+            {% trans "This change request's branch has already been merged. No further reviews can be submitted." %}
+          </p>
+        {% else %}
+          <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
+            {% csrf_token %}
+            <div class="mb-3">
+              {{ review_form.status }}
+              {{ review_form.status.errors }}
+            </div>
+            <div>
+              <label for="{{ review_form.comment.id_for_label }}" class="form-label">{{ review_form.comment.label }}</label>
+              {{ review_form.comment }}
+              {{ review_form.comment.errors }}
+            </div>
+            <button type="submit" class="btn btn-primary mt-3">{% trans "Submit Review" %}</button>
+          </form>
+        {% endif %}
       </div>
     </div>
 

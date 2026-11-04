@@ -126,6 +126,7 @@ class ChangeRequestView(generic.ObjectView):
     template_name = 'change_review/changerequest.html'
 
     def get_extra_context(self, request, instance):
+        is_merged = instance.is_merged
         approved, rejected, rule_results = instance.compliance()
         current_reviews = instance.current_reviews()
         current_review_ids = {review.pk for review in current_reviews}
@@ -150,7 +151,12 @@ class ChangeRequestView(generic.ObjectView):
         satisfied_count = sum(1 for result in rule_results if result['satisfied'])
         total_rules = len(rule_results)
 
-        if rejected:
+        if is_merged:
+            # The "on <date>" part is rendered in the template (isodatetime filter),
+            # for proper timezone/locale handling rather than a raw Python format.
+            hero_subtitle = None
+            hero_color, hero_icon = 'primary', 'check-decagram'
+        elif rejected:
             rejecting_review = next(
                 (review for review in current_reviews if review.status == ReviewStatusChoices.STATUS_REJECTED), None,
             )
@@ -158,35 +164,37 @@ class ChangeRequestView(generic.ObjectView):
                 _('Changes requested by %(reviewer)s.') % {'reviewer': _display_name(rejecting_review.reviewer)}
                 if rejecting_review else _('Changes requested.')
             )
+            hero_color, hero_icon = 'danger', 'close-circle'
         elif total_rules == 0:
             hero_subtitle = _('No policy rules apply to this change request yet.')
+            hero_color, hero_icon = ('success', 'check-circle') if approved else ('warning', 'clock-outline')
         else:
             hero_subtitle = ngettext(
                 'Satisfies %(satisfied)s of %(total)s assigned policy rule.',
                 'Satisfies %(satisfied)s of %(total)s assigned policy rules.',
                 total_rules,
             ) % {'satisfied': satisfied_count, 'total': total_rules}
-
-        if rejected:
-            hero_color, hero_icon = 'danger', 'close-circle'
-        elif approved:
-            hero_color, hero_icon = 'success', 'check-circle'
-        else:
-            hero_color, hero_icon = 'warning', 'clock-outline'
+            hero_color, hero_icon = ('success', 'check-circle') if approved else ('warning', 'clock-outline')
 
         can_merge_perm = request.user.has_perm('netbox_branching.merge_branch')
         merge_blocked_reason = None
-        if can_merge_perm and not approved:
+        if can_merge_perm and not is_merged and not approved:
             merge_blocked_reason = (
                 _('This change request has changes requested and cannot be merged.') if rejected
                 else _('This change request has not been approved yet.')
             )
+
+        changes_count = (
+            instance.branch.get_merged_changes().count() if is_merged
+            else instance.branch.get_unmerged_changes().count()
+        )
 
         return {
             'reviews': reviews,
             'rule_results': rule_results,
             'is_approved': approved,
             'is_rejected': rejected,
+            'is_merged': is_merged,
             'review_form': forms.ChangeRequestReviewForm(),
             'hero_subtitle': hero_subtitle,
             'hero_color': hero_color,
@@ -194,7 +202,7 @@ class ChangeRequestView(generic.ObjectView):
             'can_merge_perm': can_merge_perm,
             'merge_blocked_reason': merge_blocked_reason,
             'auto_merge_enabled': get_plugin_config('change_review', 'auto_merge'),
-            'unmerged_changes_count': instance.branch.get_unmerged_changes().count(),
+            'changes_count': changes_count,
         }
 
 
@@ -235,6 +243,13 @@ class ChangeRequestReviewSubmitView(LoginRequiredMixin, View):
         change_request = get_object_or_404(self.queryset, pk=pk)
         if not request.user.has_perm('change_review.add_changerequestreview'):
             messages.error(request, _('You do not have permission to review change requests.'))
+            return redirect(change_request.get_absolute_url())
+
+        if change_request.is_merged:
+            messages.error(
+                request,
+                _('This change request has already been merged; no further reviews can be submitted.'),
+            )
             return redirect(change_request.get_absolute_url())
 
         form = forms.ChangeRequestReviewForm(request.POST)

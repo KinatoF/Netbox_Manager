@@ -130,10 +130,15 @@ of developing this fork.
    review explicitly requesting changes, or the branch itself receiving new changes
    (which renders the approving review stale, since it wasn't made against the latest
    diff).
-6. Approval does not merge the branch by itself. A user with the `netbox_branching.merge`
-   permission can click the **Merge now** button that appears on the change request's page
-   once it's approved (a shortcut for netbox_branching's own "Merge" button on the branch's
-   page), or merging can happen automatically - see `auto_merge` below.
+6. Approval does not merge the branch by itself. A user with the
+   `netbox_branching.merge_branch` permission can click the **Merge now** button that
+   appears on the change request's page once it's approved (a shortcut for
+   netbox_branching's own "Merge" button on the branch's page), or merging can happen
+   automatically - see `auto_merge` below.
+7. Once the branch is actually merged, the change request flips to a fourth, terminal
+   status - **Merged** - and locks there for good: no further review, rule, or policy
+   change can move it off that status, the "Submit a Review" form disappears, and the
+   server rejects a review submitted against it directly (not just hidden in the UI).
 
 A review policy rule only counts approvals from members of its configured reviewer group -
 that's the point of assigning a specific group rather than letting anyone's approval count.

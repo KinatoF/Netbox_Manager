@@ -6,13 +6,19 @@ Keeps ChangeRequest.status in sync with:
 * reviewer group membership changes
 * the associated branch receiving new changes from main (which renders
   existing reviews stale, per netbox_branching's `post_sync` signal)
+* the associated branch actually being merged, per netbox_branching's
+  `post_merge` signal - which locks the change request at Merged for good
 
-Once a change request reaches Approved, the last three of those are treated as indirect/
-environmental: something changed elsewhere, not a decision about *this* change request.
-They're only allowed to promote (Needs review -> Approved), never to demote an
-already-Approved request - see _reevaluate_without_demoting_approval(). Only a direct
-action can still revert approval: a new review explicitly requesting changes, or the
-branch itself receiving new changes (which makes the approving review stale).
+Once a change request reaches Approved, the first three of the reevaluation triggers
+above are treated as indirect/environmental: something changed elsewhere, not a decision
+about *this* change request. They're only allowed to promote (Needs review -> Approved),
+never to demote an already-Approved request - see
+_reevaluate_without_demoting_approval(). Only a direct action can still revert approval:
+a new review explicitly requesting changes, or the branch itself receiving new changes
+(which makes the approving review stale).
+
+Merged goes further still: once the branch is actually merged, nothing can move the
+change request off that status at all - see ChangeRequest.evaluate().
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -115,9 +121,27 @@ def handle_branch_synced(sender, branch, **kwargs):
     _reevaluate(change_request)
 
 
+def handle_branch_merged(sender, branch, **kwargs):
+    """
+    Locks the associated change request (if any) once its branch is actually merged:
+    Merged is terminal (see ChangeRequest.evaluate()) - no further review, rule, or
+    policy change can move it off that status, and no further review can be submitted
+    against it (see ChangeRequestReviewSubmitView). Connected below to
+    netbox_branching's `post_merge` signal.
+    """
+    try:
+        change_request = branch.change_request
+    except ObjectDoesNotExist:
+        return
+    if change_request.status != ChangeRequestStatusChoices.STATUS_MERGED:
+        change_request.status = ChangeRequestStatusChoices.STATUS_MERGED
+        change_request.save()
+
+
 try:
-    from netbox_branching.signals import post_sync
+    from netbox_branching.signals import post_merge, post_sync
     post_sync.connect(handle_branch_synced, dispatch_uid='change_review_handle_branch_synced')
+    post_merge.connect(handle_branch_merged, dispatch_uid='change_review_handle_branch_merged')
 except ImportError:
     # netbox_branching is a required dependency of this plugin; if it isn't installed,
     # merge gating (see merge_gate.py) will already have failed loudly at app load time.

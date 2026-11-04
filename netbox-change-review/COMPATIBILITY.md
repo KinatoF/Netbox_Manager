@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.8   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.7   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.6   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.5   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -69,3 +70,13 @@ instead of a hand-rolled CSS component, so it reads as a native NetBox
 control and the selected option fills solid with its semantic color
 (green/red/cyan) rather than just an outline. Purely a widget template
 change; no migration required.
+
+0.1.8 adds a fourth, terminal `ChangeRequestStatusChoices` value - Merged -
+set automatically when the associated branch is actually merged
+(netbox_branching's `post_merge` signal). It locks for good: no further
+review, rule, or policy change can move a change request off Merged (unlike
+the Approved lock in 0.1.5, which still yields to a new rejection or a
+branch sync), the "Submit a Review" form is replaced with a notice, and the
+server rejects a review posted directly against a merged change request
+(not just a UI hide). No migration required (a new string choice on an
+existing CharField).
