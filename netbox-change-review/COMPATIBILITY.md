@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.14  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.13  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.12  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.11  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -145,3 +146,16 @@ should show everything that happened) and, once merged, when that happened. Reus
 existing change request filters (status, branch, policy, date range), and its CSV
 export (the same "Export" button every NetBox list view has) produces a CSV of the
 same filtered rows for offline recordkeeping. No migration required.
+
+0.1.14 fixes a real bug, present since notifications were first added (0.1.9): every
+EventType this plugin registers (the "submitted for review" notification, and the
+"Approved/Rejected/Merged" ones added in 0.1.12) built its display text with
+`gettext_lazy`, but `EventType.__str__` returns that text unwrapped, and Django's
+template engine requires `__str__` to return a plain `str` - a lazy translation proxy
+fails that contract the moment any template renders a Notification carrying one of
+these event types. That crashed the request from the UI's perspective without visibly
+failing elsewhere: the unread-count bell still lit up (a cheap existence check that
+never touches `EventType.__str__`), but the notification list itself - the bell
+dropdown and the account Notifications page alike - silently never rendered. Switched
+to eager `gettext`, matching how NetBox's own core EventTypes (`core/apps.py`) already
+do it. No migration required.
