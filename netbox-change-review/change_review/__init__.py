@@ -8,7 +8,7 @@ class ChangeReviewConfig(PluginConfig):
         'Policy-driven review and approval workflow for branches created with netbox-branching. '
         'Original implementation, not affiliated with or derived from NetBox Labs.'
     )
-    version = '0.1.11'
+    version = '0.1.12'
     author = 'Netbox Manager contributors'
     base_url = 'change-review'
     min_version = '4.7.0'
@@ -44,6 +44,7 @@ class ChangeReviewConfig(PluginConfig):
 
         # Import here (rather than at module scope) so that Django's app
         # registry is fully populated before we touch other apps' models.
+        from . import dashboard  # noqa: F401
         from . import signals  # noqa: F401
         from .branching import register_branching_exemptions
         from .events import register_events

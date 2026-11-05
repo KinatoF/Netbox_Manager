@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.12  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.11  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.10  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.9   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -118,3 +119,20 @@ merge). No migration required.
   through normally, since it never affects status.
 
 No migration required for either fix.
+
+0.1.12 adds two new features:
+
+* A change request's own author is now notified (bell icon and the Notifications
+  account tab) the moment it reaches Approved, Rejected, or Merged - three new
+  registered EventTypes (`change_review.change_request_approved/rejected/merged`).
+  Unlike the existing "submitted for review" notification (whose recipients are only
+  knowable by asking this plugin's own models), these three are also fed through
+  NetBox's own EventRule pipeline: an admin can attach a webhook, script, or
+  notification group to any of them from the ordinary Event Rules admin UI, with no
+  plugin-specific configuration. Costs nothing when no EventRule is registered for
+  them. No migration required.
+* A new "My Pending Reviews" dashboard widget lists the open (non-Merged) change
+  requests on which the viewing user is an eligible reviewer - a member of some rule's
+  reviewer group on one of the request's own assigned, enabled policies - but hasn't
+  yet submitted a current review. Add it from the dashboard's "Add Widget" button,
+  under Change Review. No migration required.

@@ -151,6 +151,19 @@ of developing this fork.
    UI - but a comment still goes through normally, since it never affects status either
    way and is often useful after the fact (e.g. "deployed cleanly, no issues observed").
 
+8. A change request's own author is notified (bell icon, **Notifications** account tab)
+   the moment it reaches Approved, Rejected, or Merged, so they learn the outcome without
+   having to watch the page. These three transitions are also registered NetBox
+   EventTypes (`change_review.change_request_approved/rejected/merged`): unlike the
+   "submitted for review" notification above, an admin can attach a webhook, script, or
+   notification group to any of them from the ordinary **Event Rules** admin UI (object
+   type: Change Request) - no plugin-specific configuration needed.
+9. Add the **My Pending Reviews** dashboard widget (dashboard → **Add Widget** → Change
+   Review) to see, at a glance, the open change requests on which you're an eligible
+   reviewer but haven't yet submitted a review - the same "am I a member of some rule's
+   reviewer group, with no current review yet" check the notifications above are built
+   on.
+
 A review policy rule only counts approvals from members of its configured reviewer group -
 that's the point of assigning a specific group rather than letting anyone's approval count.
 If you want any of a set of users to be able to approve, put them all in the group the rule

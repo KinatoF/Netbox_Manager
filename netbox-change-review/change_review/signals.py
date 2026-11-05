@@ -21,7 +21,10 @@ Merged goes further still: once the branch is actually merged, nothing can move 
 change request off that status at all - see ChangeRequest.evaluate().
 
 Also notifies reviewers when a policy is assigned to a change request - see
-notifications.notify_reviewers(), called from handle_policies_changed() below.
+notifications.notify_reviewers(), called from handle_policies_changed() below - and
+notifies a change request's author whenever it reaches Approved, Rejected, or Merged -
+see status_events.notify_status_change(), called from ChangeRequest.evaluate() and from
+handle_branch_merged() below.
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -146,6 +149,10 @@ def handle_branch_merged(sender, branch, **kwargs):
     if change_request.status != ChangeRequestStatusChoices.STATUS_MERGED:
         change_request.status = ChangeRequestStatusChoices.STATUS_MERGED
         change_request.save()
+
+        from .status_events import notify_status_change
+
+        notify_status_change(change_request, ChangeRequestStatusChoices.STATUS_MERGED, user=kwargs.get('user'))
 
 
 try:

@@ -162,6 +162,26 @@ class ChangeRequest(NetBoxModel):
             current_by_reviewer[review.reviewer_id] = review
         return list(current_by_reviewer.values())
 
+    @classmethod
+    def pending_for_reviewer(cls, user):
+        """
+        Return the open (non-Merged) change requests on which the given user is an
+        eligible reviewer - a member of some rule's reviewer group on one of the
+        request's own assigned, enabled policies - but hasn't yet submitted a current
+        review (see current_reviews()). Backs the "My pending reviews" dashboard widget.
+        """
+        candidates = cls.objects.exclude(
+            status=ChangeRequestStatusChoices.STATUS_MERGED,
+        ).filter(
+            policies__enabled=True,
+            policies__rules__reviewer_group__in=user.groups.all(),
+        ).distinct().select_related('branch')
+
+        return [
+            change_request for change_request in candidates
+            if not any(review.reviewer_id == user.pk for review in change_request.current_reviews())
+        ]
+
     def compliance(self):
         """
         Evaluate this change request's current reviews against its assigned policies.
@@ -231,6 +251,9 @@ class ChangeRequest(NetBoxModel):
             self.status = new_status
             if save:
                 self.save()
+                from .status_events import notify_status_change
+
+                notify_status_change(self, new_status)
         return changed
 
     @property
