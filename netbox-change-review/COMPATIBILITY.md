@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.11  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.10  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.9   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.8   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -99,3 +100,21 @@ a Conflict badge and sorts first. Uses netbox_branching's ChangeDiff
 model for an unmerged branch, falling back to its AppliedChange history
 once the change request is Merged (ChangeDiff rows don't survive a
 merge). No migration required.
+
+0.1.11 fixes two real-world issues:
+
+* Creating a Branch or a ChangeRequest while another branch was active could wrongly
+  show up as one of *that other* branch's own changes. Cause: netbox_branching decides
+  whether to record a changed object under the active branch by checking a stored flag
+  on that model's content type, which `manage.py migrate` refreshes but nothing else
+  does - an install upgraded past 0.1.3 (which exempted this plugin's own models from
+  branch routing) without a fresh `migrate` run in between kept the old, stale flag.
+  `branching._refresh_stored_features()` now clears it on every app start, so this
+  self-heals without an extra `migrate` run (running one after an upgrade, as already
+  documented, remains the belt-and-braces way to be sure).
+* A change request whose branch had already been merged still accepted a new approval
+  or rejection, neither of which means anything once the branch is merged and can't be
+  un-merged by a review. Both are now rejected server-side; a comment still goes
+  through normally, since it never affects status.
+
+No migration required for either fix.

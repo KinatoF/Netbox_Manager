@@ -246,15 +246,19 @@ class ChangeRequestReviewSubmitView(LoginRequiredMixin, View):
             messages.error(request, _('You do not have permission to review change requests.'))
             return redirect(change_request.get_absolute_url())
 
-        if change_request.is_merged:
-            messages.error(
-                request,
-                _('This change request has already been merged; no further reviews can be submitted.'),
-            )
-            return redirect(change_request.get_absolute_url())
-
         form = forms.ChangeRequestReviewForm(request.POST)
         if form.is_valid():
+            # Merged is terminal (see ChangeRequest.evaluate()): an approval or
+            # rejection submitted against it can no longer mean anything, since the
+            # branch is already merged and can't be un-merged by a review. A comment
+            # is still fine - it never affects status - so only those two are blocked.
+            if change_request.is_merged and form.cleaned_data['status'] != ReviewStatusChoices.STATUS_COMMENTED:
+                messages.error(
+                    request,
+                    _('This change request has already been merged; only comments can be added.'),
+                )
+                return redirect(change_request.get_absolute_url())
+
             review = form.save(commit=False)
             review.change_request = change_request
             review.reviewer = request.user

@@ -103,7 +103,7 @@ class ChangeRequestReviewSubmitViewMergedTestCase(TestCase):
         obj_perm.users.add(cls.user)
         obj_perm.object_types.add(ObjectType.objects.get_for_model(ChangeRequestReview))
 
-    def test_rejects_review_submission_on_a_merged_change_request(self):
+    def test_rejects_an_approval_on_a_merged_change_request(self):
         client = Client()
         client.force_login(self.user)
         response = client.post(
@@ -114,3 +114,33 @@ class ChangeRequestReviewSubmitViewMergedTestCase(TestCase):
             response, self.change_request.get_absolute_url(), fetch_redirect_response=False,
         )
         self.assertEqual(self.change_request.reviews.count(), 0)
+
+    def test_rejects_a_rejection_on_a_merged_change_request(self):
+        client = Client()
+        client.force_login(self.user)
+        response = client.post(
+            reverse('plugins:change_review:changerequest_review', kwargs={'pk': self.change_request.pk}),
+            data={'status': ReviewStatusChoices.STATUS_REJECTED, 'comment': ''},
+        )
+        self.assertRedirects(
+            response, self.change_request.get_absolute_url(), fetch_redirect_response=False,
+        )
+        self.assertEqual(self.change_request.reviews.count(), 0)
+
+    def test_allows_a_comment_on_a_merged_change_request(self):
+        client = Client()
+        client.force_login(self.user)
+        response = client.post(
+            reverse('plugins:change_review:changerequest_review', kwargs={'pk': self.change_request.pk}),
+            data={'status': ReviewStatusChoices.STATUS_COMMENTED, 'comment': 'Nice work.'},
+        )
+        self.assertRedirects(
+            response, self.change_request.get_absolute_url(), fetch_redirect_response=False,
+        )
+        self.assertEqual(self.change_request.reviews.count(), 1)
+        review = self.change_request.reviews.get()
+        self.assertEqual(review.status, ReviewStatusChoices.STATUS_COMMENTED)
+        self.assertEqual(review.comment, 'Nice work.')
+        # Still merged - a comment must never touch the terminal status.
+        self.change_request.refresh_from_db()
+        self.assertEqual(self.change_request.status, ChangeRequestStatusChoices.STATUS_MERGED)

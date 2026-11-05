@@ -146,8 +146,10 @@ of developing this fork.
    automatically - see `auto_merge` below.
 7. Once the branch is actually merged, the change request flips to a fourth, terminal
    status - **Merged** - and locks there for good: no further review, rule, or policy
-   change can move it off that status, the "Submit a Review" form disappears, and the
-   server rejects a review submitted against it directly (not just hidden in the UI).
+   change can move it off that status. Approving or requesting changes no longer means
+   anything at that point, so both are rejected - server-side, not just hidden in the
+   UI - but a comment still goes through normally, since it never affects status either
+   way and is often useful after the fact (e.g. "deployed cleanly, no issues observed").
 
 A review policy rule only counts approvals from members of its configured reviewer group -
 that's the point of assigning a specific group rather than letting anyone's approval count.
@@ -180,6 +182,17 @@ should diverge per branch, and the merge gate itself reads `branch.change_reques
 from `main` while evaluating whether a branch may be merged. One practical effect: you
 can create, edit, and review a change request for a branch without ever activating
 that branch yourself.
+
+This exemption is enforced live from the moment the plugin loads, but `netbox_branching`
+itself decides whether to record a changed object under the active branch by checking a
+*stored* flag on that model's content type, refreshed only by `manage.py migrate`
+(`core.signals.update_object_types`). An install upgraded past the version that added
+this exemption without a `migrate` run in between would see creating a branch, or a
+change request, wrongly show up as one of *another* branch's own changes - the plugin
+clears that stale flag itself on every start (`branching._refresh_stored_features()`),
+so this self-heals without needing an extra `migrate` run, but running one after an
+upgrade (as the install/upgrade instructions already say) remains the belt-and-braces
+way to be sure.
 
 ## 6. Protecting main (optional)
 
