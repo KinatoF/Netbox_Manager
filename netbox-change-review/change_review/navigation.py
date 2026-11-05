@@ -16,6 +16,12 @@ change_request_item = PluginMenuItem(
     ),
 )
 
+audit_report_item = PluginMenuItem(
+    link='plugins:change_review:changerequest_audit',
+    link_text='Audit Report',
+    permissions=['change_review.view_changerequest'],
+)
+
 review_policy_item = PluginMenuItem(
     link='plugins:change_review:reviewpolicy_list',
     link_text='Review Policies',
@@ -49,7 +55,7 @@ review_policy_rule_item = PluginMenuItem(
 menu = PluginMenu(
     label='Change Review',
     groups=(
-        ('Requests', (change_request_item,)),
+        ('Requests', (change_request_item, audit_report_item)),
         ('Policies', (review_policy_item, review_policy_rule_item)),
     ),
     icon_class='mdi mdi-source-pull',

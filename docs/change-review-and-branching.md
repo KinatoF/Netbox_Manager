@@ -164,6 +164,13 @@ of developing this fork.
    reviewer group, with no current review yet" check the notifications above are built
    on.
 
+10. For compliance recordkeeping, **Change Review → Requests → Audit Report** lists
+    every change request with its full review history (every review ever submitted,
+    not just current ones - a compliance record should show everything that happened)
+    and, once merged, when that happened. It's filterable the same way the change
+    requests list is (status, branch, policy, date range), and its **Export** button
+    produces a CSV of the same filtered rows.
+
 A review policy rule only counts approvals from members of its configured reviewer group -
 that's the point of assigning a specific group rather than letting anyone's approval count.
 If you want any of a set of users to be able to approve, put them all in the group the rule

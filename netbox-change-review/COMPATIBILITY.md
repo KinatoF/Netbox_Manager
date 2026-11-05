@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.13  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.12  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.11  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.10  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -136,3 +137,11 @@ No migration required for either fix.
   reviewer group on one of the request's own assigned, enabled policies - but hasn't
   yet submitted a current review. Add it from the dashboard's "Add Widget" button,
   under Change Review. No migration required.
+
+0.1.13 adds a Change Request Audit Report (Change Review -> Requests -> Audit Report):
+a read-only, filterable page listing every change request with its full review history
+(every review ever submitted, not just current/non-stale ones - a compliance record
+should show everything that happened) and, once merged, when that happened. Reuses the
+existing change request filters (status, branch, policy, date range), and its CSV
+export (the same "Export" button every NetBox list view has) produces a CSV of the
+same filtered rows for offline recordkeeping. No migration required.

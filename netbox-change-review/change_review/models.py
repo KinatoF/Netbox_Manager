@@ -139,6 +139,34 @@ class ChangeRequest(NetBoxModel):
     def get_status_color(self):
         return ChangeRequestStatusChoices.colors.get(self.status)
 
+    def policy_names(self):
+        """
+        Comma-separated names of this change request's assigned policies. Backs the
+        audit report table's Policies column.
+        """
+        return ', '.join(self.policies.order_by('name').values_list('name', flat=True))
+
+    def reviews_summary(self):
+        """
+        A compact, one-line rendering of every review ever submitted against this
+        change request (not just current ones - see current_reviews()), oldest first.
+        Backs the audit report table's Reviews column: for a compliance export, the
+        full history matters, including reviews later rendered stale by a branch sync.
+        """
+        reviews = self.reviews.select_related('reviewer').order_by('created')
+        return '; '.join(
+            f'{review.reviewer}: {review.get_status_display()}' for review in reviews
+        )
+
+    def merged_time(self):
+        """
+        When this change request's branch was actually merged, or None if it hasn't
+        been (yet). Backs the audit report table's Merged column.
+        """
+        if self.status == ChangeRequestStatusChoices.STATUS_MERGED:
+            return self.branch.merged_time
+        return None
+
     def review_baseline(self):
         """
         The point in time after which a review is considered current. Reviews submitted

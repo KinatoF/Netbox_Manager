@@ -6,6 +6,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
+from netbox.object_actions import BulkExport
 from netbox.plugins import get_plugin_config
 from netbox.views import generic
 from utilities.views import register_model_view
@@ -205,6 +206,24 @@ class ChangeRequestView(generic.ObjectView):
             'change_rows': change_rows,
             'remaining_changes_count': remaining_changes_count,
         }
+
+
+@register_model_view(ChangeRequest, name='audit', path='audit', detail=False)
+class ChangeRequestAuditReportView(generic.ObjectListView):
+    """
+    A read-only compliance/audit report: every change request, its full review history
+    (not just current reviews - see ChangeRequest.reviews_summary()), and when it was
+    merged. Reuses ChangeRequestFilterSet, so an auditor can scope the report by status,
+    branch, policy, or date range the same way the change requests list does.
+    `?export` (NetBoxTable's own support, via the Export button below) produces a CSV
+    of the same filtered rows - no separate export view needed.
+    """
+    queryset = ChangeRequest.objects.all()
+    filterset = filtersets.ChangeRequestFilterSet
+    filterset_form = forms.ChangeRequestFilterForm
+    table = tables.ChangeRequestAuditTable
+    template_name = 'change_review/changerequest_audit.html'
+    actions = (BulkExport,)
 
 
 @register_model_view(ChangeRequest, 'add', detail=False)

@@ -6,6 +6,7 @@ from netbox.tables import NetBoxTable, OrganizationalModelTable, columns
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 __all__ = (
+    'ChangeRequestAuditTable',
     'ChangeRequestReviewTable',
     'ChangeRequestTable',
     'ReviewPolicyRuleTable',
@@ -50,6 +51,33 @@ class ChangeRequestTable(NetBoxTable):
         model = ChangeRequest
         fields = ('pk', 'id', 'title', 'branch', 'status', 'created_by', 'tags', 'created', 'last_updated')
         default_columns = ('pk', 'title', 'branch', 'status', 'created_by', 'created')
+
+
+class ChangeRequestAuditTable(NetBoxTable):
+    """
+    Read-only audit view of change requests: one row per request, with its full review
+    history (not just current, non-stale reviews - see ChangeRequest.reviews_summary())
+    and merge time for a compliance record. Backs the Audit Report page and its CSV
+    export (NetBoxTable's own `?export` support - see views.ChangeRequestAuditReportView).
+    """
+    title = tables.Column(linkify=True)
+    branch = tables.Column(linkify=True)
+    status = columns.ChoiceFieldColumn()
+    created_by = tables.Column(linkify=True)
+    policy_names = tables.Column(verbose_name=_('Policies'), orderable=False)
+    reviews_summary = tables.Column(verbose_name=_('Reviews'), orderable=False)
+    merged_time = columns.DateTimeColumn(verbose_name=_('Merged'))
+
+    class Meta(NetBoxTable.Meta):
+        model = ChangeRequest
+        fields = (
+            'id', 'title', 'branch', 'status', 'created_by', 'created', 'policy_names', 'reviews_summary',
+            'merged_time',
+        )
+        default_columns = (
+            'title', 'branch', 'status', 'created_by', 'created', 'policy_names', 'reviews_summary', 'merged_time',
+        )
+        exclude = ('actions',)
 
 
 class ChangeRequestReviewTable(NetBoxTable):
