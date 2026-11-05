@@ -12,6 +12,7 @@ from utilities.views import register_model_view
 
 from . import filtersets, forms, tables
 from .avatars import avatar_for
+from .branch_changes import get_branch_changes
 from .choices import ReviewStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
@@ -184,10 +185,8 @@ class ChangeRequestView(generic.ObjectView):
                 else _('This change request has not been approved yet.')
             )
 
-        changes_count = (
-            instance.branch.get_merged_changes().count() if is_merged
-            else instance.branch.get_unmerged_changes().count()
-        )
+        change_rows, changes_count = get_branch_changes(instance.branch, is_merged)
+        remaining_changes_count = max(0, changes_count - len(change_rows))
 
         return {
             'reviews': reviews,
@@ -203,6 +202,8 @@ class ChangeRequestView(generic.ObjectView):
             'merge_blocked_reason': merge_blocked_reason,
             'auto_merge_enabled': get_plugin_config('change_review', 'auto_merge'),
             'changes_count': changes_count,
+            'change_rows': change_rows,
+            'remaining_changes_count': remaining_changes_count,
         }
 
 

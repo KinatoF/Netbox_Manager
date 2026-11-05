@@ -125,7 +125,12 @@ of developing this fork.
    (bell icon, and their **Notifications** account tab) pointing at the change request, so
    reviewers don't have to go looking for work to do. The change request's own creator is
    never notified about their own submission, even if they also sit in a reviewer group.
-4. Reviewers submit their review directly from the change request's page.
+4. Reviewers submit their review directly from the change request's page, which also
+   lists what the branch actually changes - each affected object with a Created/Updated/
+   Deleted badge, linked to netbox_branching's own diff view for the full before/after,
+   capped at 15 with a "see all" link to the rest. Any object also independently changed
+   in `main` since the branch was created shows a **Conflict** badge and sorts to the
+   top, since that's what most needs a reviewer's attention before approving.
 5. Once the required approvals are met, the change request's status flips to **Approved**
    and the branch becomes eligible to merge. Approval is sticky: a change elsewhere (a
    rule's requirements, a policy being disabled, a reviewer losing group membership -

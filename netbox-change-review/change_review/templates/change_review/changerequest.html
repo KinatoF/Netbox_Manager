@@ -163,11 +163,34 @@
           <i class="mdi mdi-chevron-down"></i>
         </a>
         <div class="collapse mt-2" id="cr-diff-detail">
-          {% if changes_count %}
-            <p class="text-muted small mb-0">
-              {% trans "See the branch's changelog for the full list of changes." %}
-              <a href="{{ object.branch.get_absolute_url }}">{% trans "View branch" %}</a>
-            </p>
+          {% if change_rows %}
+            <ul class="list-unstyled mb-2">
+              {% for row in change_rows %}
+                <li class="d-flex align-items-center gap-2 py-1{% if not forloop.last %} border-bottom{% endif %}">
+                  <span class="badge text-bg-{{ row.action_color }}" style="min-width: 4.5rem">
+                    {{ row.action|capfirst }}
+                  </span>
+                  <span class="text-muted small">{{ row.object_type.name|capfirst }}</span>
+                  <a href="{{ row.url }}" class="text-truncate small flex-grow-1">{{ row.object_repr }}</a>
+                  {% if row.conflicts %}
+                    <span class="badge text-bg-danger" data-bs-toggle="tooltip"
+                          title="{% blocktrans with fields=row.conflicts|join:', ' %}Conflicts on: {{ fields }}{% endblocktrans %}">
+                      <i class="mdi mdi-alert"></i> {% trans "Conflict" %}
+                    </span>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+            {% if remaining_changes_count %}
+              <p class="text-muted small mb-0">
+                {% blocktrans count counter=remaining_changes_count %}+{{ counter }} more change{% plural %}+{{ counter }} more changes{% endblocktrans %}
+                {% if not is_merged %}
+                  <a href="{% url 'plugins:netbox_branching:changediff_list' %}?branch_id={{ object.branch.pk }}">{% trans "see all" %}</a>
+                {% else %}
+                  <a href="{{ object.branch.get_absolute_url }}">{% trans "see all" %}</a>
+                {% endif %}
+              </p>
+            {% endif %}
           {% elif is_merged %}
             <p class="text-muted small mb-0">{% trans "No changes were merged." %}</p>
           {% else %}

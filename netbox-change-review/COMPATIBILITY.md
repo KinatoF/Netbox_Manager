@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.10  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.9   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.8   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.7   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -88,3 +89,13 @@ request: everyone who's a member of some rule's reviewer group on that
 policy, excluding the change request's own creator. Uses a new registered
 event type, `change_review.change_request_submitted`. No migration
 required.
+
+0.1.10 replaces the bare "N changes in the branch" count with the actual
+per-object list: a Created/Updated/Deleted badge, object type, and a link
+to netbox_branching's own diff view for each one, capped at 15 with a
+"see all" link to the rest. An object also changed in `main` since the
+branch was created (via netbox_branching's own conflict detection) shows
+a Conflict badge and sorts first. Uses netbox_branching's ChangeDiff
+model for an unmerged branch, falling back to its AppliedChange history
+once the change request is Merged (ChangeDiff rows don't survive a
+merge). No migration required.
