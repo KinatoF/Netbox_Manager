@@ -120,7 +120,11 @@ of developing this fork.
    or more rules (a reviewer group + minimum approval count).
 3. Under **Change Review → Change Requests**, create a change request for your branch and
    assign it the relevant policy/policies (leaving the field blank assigns all enabled
-   policies by default).
+   policies by default). As soon as a policy is assigned, everyone eligible to satisfy one
+   of its rules - i.e. a member of some rule's reviewer group - gets a NetBox Notification
+   (bell icon, and their **Notifications** account tab) pointing at the change request, so
+   reviewers don't have to go looking for work to do. The change request's own creator is
+   never notified about their own submission, even if they also sit in a reviewer group.
 4. Reviewers submit their review directly from the change request's page.
 5. Once the required approvals are met, the change request's status flips to **Approved**
    and the branch becomes eligible to merge. Approval is sticky: a change elsewhere (a

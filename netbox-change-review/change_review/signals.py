@@ -19,6 +19,9 @@ a new review explicitly requesting changes, or the branch itself receiving new c
 
 Merged goes further still: once the branch is actually merged, nothing can move the
 change request off that status at all - see ChangeRequest.evaluate().
+
+Also notifies reviewers when a policy is assigned to a change request - see
+notifications.notify_reviewers(), called from handle_policies_changed() below.
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -106,6 +109,13 @@ def handle_policies_changed(instance, action, **kwargs):
     if action not in ('post_add', 'post_remove', 'post_clear'):
         return
     _reevaluate(instance)
+
+    # A policy being assigned (whether at creation or added later) is the point at
+    # which its reviewers become eligible to review this change request, so that's
+    # when they're notified - never on removal, which drops requirements, not adds one.
+    if action == 'post_add':
+        from .notifications import notify_reviewers
+        notify_reviewers(instance)
 
 
 def handle_branch_synced(sender, branch, **kwargs):

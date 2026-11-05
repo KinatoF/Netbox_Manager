@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.9   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.8   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.7   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.6   | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -80,3 +81,10 @@ branch sync), the "Submit a Review" form is replaced with a notice, and the
 server rejects a review posted directly against a merged change request
 (not just a UI hide). No migration required (a new string choice on an
 existing CharField).
+
+0.1.9 notifies reviewers (NetBox's own Notification model - bell icon and
+the Notifications account tab) the moment a policy is assigned to a change
+request: everyone who's a member of some rule's reviewer group on that
+policy, excluding the change request's own creator. Uses a new registered
+event type, `change_review.change_request_submitted`. No migration
+required.

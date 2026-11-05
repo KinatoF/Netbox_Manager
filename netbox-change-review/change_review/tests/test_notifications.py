@@ -1,0 +1,101 @@
+"""
+Verifies that reviewers are notified (extras.models.Notification) when a policy is
+assigned to a change request - see notifications.notify_reviewers(), triggered from
+signals.handle_policies_changed().
+"""
+from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
+from django.test import TestCase
+from netbox_branching.models import Branch
+
+from extras.models import Notification
+from users.models import Group
+
+from ..events import CHANGE_REQUEST_SUBMITTED
+from ..models import ChangeRequest, ReviewPolicy, ReviewPolicyRule
+
+User = get_user_model()
+
+
+class NotifyReviewersTestCase(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.sec_team = Group.objects.create(name='Notify security team')
+        cls.platform_leads = Group.objects.create(name='Notify platform leads')
+
+        cls.alice = User.objects.create_user(username='alice-notify')
+        cls.bob = User.objects.create_user(username='bob-notify')
+        cls.author = User.objects.create_user(username='author-notify')
+        cls.alice.groups.add(cls.sec_team)
+        cls.bob.groups.add(cls.platform_leads)
+        # The author happens to also sit on a reviewer group; they shouldn't get a
+        # "please review" notification on their own submission.
+        cls.author.groups.add(cls.sec_team)
+
+        cls.policy = ReviewPolicy.objects.create(name='Notify policy', slug='notify-policy', enabled=True)
+        ReviewPolicyRule.objects.create(policy=cls.policy, reviewer_group=cls.sec_team, required_approvals=1)
+        ReviewPolicyRule.objects.create(policy=cls.policy, reviewer_group=cls.platform_leads, required_approvals=1)
+
+        cls.disabled_policy = ReviewPolicy.objects.create(
+            name='Notify disabled policy', slug='notify-disabled-policy', enabled=False,
+        )
+        cls.carol = User.objects.create_user(username='carol-notify')
+        disabled_group = Group.objects.create(name='Notify disabled group')
+        cls.carol.groups.add(disabled_group)
+        ReviewPolicyRule.objects.create(policy=cls.disabled_policy, reviewer_group=disabled_group, required_approvals=1)
+
+        cls.branch = Branch.objects.create(name='notify-branch')
+
+    def _notifications_for(self, change_request):
+        ct = ContentType.objects.get_for_model(ChangeRequest)
+        return Notification.objects.filter(object_type=ct, object_id=change_request.pk)
+
+    def test_assigning_a_policy_notifies_its_reviewer_groups(self):
+        change_request = ChangeRequest.objects.create(
+            branch=self.branch, title='Notify change', created_by=self.author,
+        )
+        change_request.policies.set([self.policy])
+
+        notified_users = set(self._notifications_for(change_request).values_list('user', flat=True))
+        self.assertEqual(notified_users, {self.alice.pk, self.bob.pk})
+
+    def test_notification_event_type_is_set(self):
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify change event type')
+        change_request.policies.set([self.policy])
+
+        notification = self._notifications_for(change_request).get(user=self.alice)
+        self.assertEqual(notification.event_type, CHANGE_REQUEST_SUBMITTED)
+
+    def test_author_is_not_notified_about_their_own_submission(self):
+        change_request = ChangeRequest.objects.create(
+            branch=self.branch, title='Notify change author exclusion', created_by=self.author,
+        )
+        change_request.policies.set([self.policy])
+
+        notified_users = set(self._notifications_for(change_request).values_list('user', flat=True))
+        self.assertNotIn(self.author.pk, notified_users)
+
+    def test_disabled_policy_does_not_notify_its_reviewers(self):
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify disabled policy change')
+        change_request.policies.set([self.disabled_policy])
+
+        self.assertFalse(self._notifications_for(change_request).exists())
+
+    def test_removing_a_policy_does_not_create_notifications(self):
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify removal change')
+        change_request.policies.set([self.policy])
+        self._notifications_for(change_request).delete()
+
+        change_request.policies.remove(self.policy)
+
+        self.assertFalse(self._notifications_for(change_request).exists())
+
+    def test_calling_twice_does_not_duplicate_notifications(self):
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify idempotent change')
+        change_request.policies.set([self.policy])
+
+        from ..notifications import notify_reviewers
+        notify_reviewers(change_request)
+
+        self.assertEqual(self._notifications_for(change_request).filter(user=self.alice).count(), 1)
