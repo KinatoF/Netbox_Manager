@@ -1,26 +1,33 @@
 """
 Notifies a change request's author (and NetBox's own EventRule pipeline) whenever it
-transitions to Approved, Rejected, or Merged.
+transitions to Approved, Rejected, or Merged, or receives a new comment.
 
 Unlike notifications.notify_reviewers() - whose recipients (a specific policy's
 reviewer groups) are only knowable by asking this plugin's own models, and so can't be
-expressed as an admin-configured NotificationGroup - the right audience for "this
-request's outcome changed" is just its own author, a plain Notification recipient. So
+expressed as an admin-configured NotificationGroup - the right audience for "something
+happened to this request" is just its own author, a plain Notification recipient. So
 this also feeds NetBox's generic EventRule pipeline (extras.events.process_event_rules),
 the same mechanism core object create/update/delete events and job lifecycle events use:
 an admin can attach a webhook, script, or notification group to
-CHANGE_REQUEST_APPROVED/REJECTED/MERGED from the ordinary Event Rules admin UI, no
-plugin-specific configuration needed. Skipped entirely when no EventRule is registered
-for the relevant event type, so this costs nothing on installs that don't use it.
+CHANGE_REQUEST_APPROVED/REJECTED/MERGED/COMMENTED from the ordinary Event Rules admin
+UI, no plugin-specific configuration needed. Skipped entirely when no EventRule is
+registered for the relevant event type, so this costs nothing on installs that don't
+use it.
 """
 from core.models import ObjectType
 from extras.events import EventContext, process_event_rules
 from extras.models import EventRule, Notification
 
 from .choices import ChangeRequestStatusChoices
-from .events import CHANGE_REQUEST_APPROVED, CHANGE_REQUEST_MERGED, CHANGE_REQUEST_REJECTED
+from .events import (
+    CHANGE_REQUEST_APPROVED,
+    CHANGE_REQUEST_COMMENTED,
+    CHANGE_REQUEST_MERGED,
+    CHANGE_REQUEST_REJECTED,
+)
 
 __all__ = (
+    'notify_comment',
     'notify_status_change',
 )
 
@@ -31,11 +38,7 @@ _EVENT_TYPE_BY_STATUS = {
 }
 
 
-def notify_status_change(change_request, status, user=None):
-    event_type = _EVENT_TYPE_BY_STATUS.get(status)
-    if event_type is None:
-        return
-
+def _notify_author(change_request, event_type, actor=None):
     object_type = ObjectType.objects.get_for_model(change_request)
 
     if change_request.created_by_id:
@@ -58,6 +61,28 @@ def notify_status_change(change_request, status, user=None):
         event_type=event_type,
         object_type=object_type,
         object=change_request,
-        user=user,
+        user=actor,
     )
     process_event_rules(event_rules, object_type, event)
+
+
+def notify_status_change(change_request, status, user=None):
+    event_type = _EVENT_TYPE_BY_STATUS.get(status)
+    if event_type is None:
+        return
+    _notify_author(change_request, event_type, actor=user)
+
+
+def notify_comment(review):
+    """
+    Notifies a change request's author when someone else leaves a review - approving,
+    rejecting, or commented-only alike, since every review kind carries a free-text
+    comment field (see ChangeRequestReview.comment) that's worth surfacing on its own,
+    distinct from any status-transition notification notify_status_change() already
+    sends for an approval/rejection. Skipped when the reviewer is the request's own
+    author - commenting on your own change request doesn't need to notify yourself.
+    """
+    change_request = review.change_request
+    if not change_request.created_by_id or change_request.created_by_id == review.reviewer_id:
+        return
+    _notify_author(change_request, CHANGE_REQUEST_COMMENTED, actor=review.reviewer)

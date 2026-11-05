@@ -153,11 +153,13 @@ of developing this fork.
 
 8. A change request's own author is notified (bell icon, **Notifications** account tab)
    the moment it reaches Approved, Rejected, or Merged, so they learn the outcome without
-   having to watch the page. These three transitions are also registered NetBox
-   EventTypes (`change_review.change_request_approved/rejected/merged`): unlike the
-   "submitted for review" notification above, an admin can attach a webhook, script, or
-   notification group to any of them from the ordinary **Event Rules** admin UI (object
-   type: Change Request) - no plugin-specific configuration needed.
+   having to watch the page - and also whenever it receives a plain comment (a
+   "Commented" review, no decision either way), since every review carries a free-text
+   comment worth surfacing on its own. These four events are also registered NetBox
+   EventTypes (`change_review.change_request_approved/rejected/merged/commented`):
+   unlike the "submitted for review" notification above, an admin can attach a webhook,
+   script, or notification group to any of them from the ordinary **Event Rules** admin
+   UI (object type: Change Request) - no plugin-specific configuration needed.
 9. Add the **My Pending Reviews** dashboard widget (dashboard → **Add Widget** → Change
    Review) to see, at a glance, the open change requests on which you're an eligible
    reviewer but haven't yet submitted a review - the same "am I a member of some rule's

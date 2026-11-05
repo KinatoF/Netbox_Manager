@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.15  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.14  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.13  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.12  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -159,3 +160,13 @@ never touches `EventType.__str__`), but the notification list itself - the bell
 dropdown and the account Notifications page alike - silently never rendered. Switched
 to eager `gettext`, matching how NetBox's own core EventTypes (`core/apps.py`) already
 do it. No migration required.
+
+0.1.15 notifies a change request's author on a plain comment too, not just an
+approval/rejection/merge: every review carries a free-text comment regardless of its
+status, so a reviewer leaving feedback via a "Commented" review (no decision either
+way) is now its own event type, `change_review.change_request_commented`, with the
+same Notification-plus-EventRule treatment as the three existing status-change events.
+Skipped when the author comments on their own request. If the same review is also what
+tips the request to Approved/Rejected, the more specific status notification wins -
+NetBox allows only one notification per (object, recipient), and which one is left
+standing matters. No migration required.

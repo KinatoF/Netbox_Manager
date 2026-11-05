@@ -22,9 +22,10 @@ change request off that status at all - see ChangeRequest.evaluate().
 
 Also notifies reviewers when a policy is assigned to a change request - see
 notifications.notify_reviewers(), called from handle_policies_changed() below - and
-notifies a change request's author whenever it reaches Approved, Rejected, or Merged -
-see status_events.notify_status_change(), called from ChangeRequest.evaluate() and from
-handle_branch_merged() below.
+notifies a change request's author whenever it reaches Approved, Rejected, or Merged
+(status_events.notify_status_change(), called from ChangeRequest.evaluate() and from
+handle_branch_merged() below) or receives a new review of any kind, including a plain
+comment (status_events.notify_comment(), called from handle_review_changed() below).
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -66,6 +67,21 @@ def handle_review_changed(instance, signal, **kwargs):
         change_request = instance.change_request
     except ObjectDoesNotExist:
         return
+
+    # A newly-submitted review always notifies the author of the comment attached to
+    # it (see status_events.notify_comment's own docstring for why this is distinct
+    # from the approval/rejection status-transition notification below). Only on
+    # creation (kwargs['created']), not on a hypothetical future edit - and never on
+    # withdrawal (post_delete), which isn't something worth notifying about. Runs
+    # before _reevaluate() below: both ultimately write the same (object, user)
+    # Notification row (NetBox allows only one per recipient), so if this review also
+    # flips the change request's status, the more specific Approved/Rejected/Merged
+    # notification - not this one - should be what's left standing.
+    if signal is post_save and kwargs.get('created'):
+        from .status_events import notify_comment
+
+        notify_comment(instance)
+
     changed = _reevaluate(change_request)
 
     # Only a newly-submitted review that tips the request into Approved has a natural

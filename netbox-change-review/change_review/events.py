@@ -5,12 +5,12 @@ CHANGE_REQUEST_SUBMITTED is purely a label used by notifications.notify_reviewer
 not any dispatch logic (that's notify_reviewers() itself, called directly rather than
 through an EventRule - see that module's docstring for why).
 
-CHANGE_REQUEST_APPROVED/REJECTED/MERGED are real NetBox EventRule event types: besides
-labelling the Notification status_events.notify_status_change() sends to the change
-request's author, they're dispatched through NetBox's own EventRule pipeline (see that
-module), so an admin can wire a webhook, script, or notification group to any of these
-three transitions from the ordinary Event Rules admin UI - no plugin-specific
-configuration needed.
+CHANGE_REQUEST_APPROVED/REJECTED/MERGED/COMMENTED are real NetBox EventRule event
+types: besides labelling the Notification status_events.notify_status_change() and
+notify_comment() send to the change request's author, they're dispatched through
+NetBox's own EventRule pipeline (see that module), so an admin can wire a webhook,
+script, or notification group to any of these from the ordinary Event Rules admin UI -
+no plugin-specific configuration needed.
 
 Uses eager gettext, like core's own EventType registrations (core/apps.py) - EventType's
 own __str__ returns self.text unwrapped, and Django's template engine requires __str__ to
@@ -29,9 +29,11 @@ CHANGE_REQUEST_SUBMITTED = 'change_review.change_request_submitted'
 CHANGE_REQUEST_APPROVED = 'change_review.change_request_approved'
 CHANGE_REQUEST_REJECTED = 'change_review.change_request_rejected'
 CHANGE_REQUEST_MERGED = 'change_review.change_request_merged'
+CHANGE_REQUEST_COMMENTED = 'change_review.change_request_commented'
 
 __all__ = (
     'CHANGE_REQUEST_APPROVED',
+    'CHANGE_REQUEST_COMMENTED',
     'CHANGE_REQUEST_MERGED',
     'CHANGE_REQUEST_REJECTED',
     'CHANGE_REQUEST_SUBMITTED',
@@ -43,3 +45,4 @@ def register_events():
     EventType(CHANGE_REQUEST_APPROVED, _('Change request approved'), kind=EVENT_TYPE_KIND_SUCCESS).register()
     EventType(CHANGE_REQUEST_REJECTED, _('Change request rejected'), kind=EVENT_TYPE_KIND_DANGER).register()
     EventType(CHANGE_REQUEST_MERGED, _('Change request merged'), kind=EVENT_TYPE_KIND_SUCCESS).register()
+    EventType(CHANGE_REQUEST_COMMENTED, _('Change request commented on')).register()
