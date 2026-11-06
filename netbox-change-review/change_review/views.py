@@ -191,8 +191,26 @@ class ChangeRequestView(generic.ObjectView):
         # Live progress: while the branch is actively merging, the hero card below
         # polls itself (hx-trigger) until the branch leaves that transitional status,
         # rather than requiring a manual page refresh to find out the merge finished.
-        merge_in_progress = instance.branch.status == BranchStatusChoices.MERGING
+        #
+        # branch.status only flips to MERGING from *inside* the job's own run() -
+        # netbox_branching's Branch.merge() - once a worker actually picks it up, but
+        # Job.enqueue() creates the Job row (status=pending) synchronously in the same
+        # request that redirects back here right after "Merge now" is clicked. Relying
+        # on branch.status alone leaves a gap - however brief - where that very first
+        # page load has nothing to poll on yet, and a user who doesn't reload again by
+        # hand during the (often sub-second) window where branch.status actually reads
+        # Merging never sees it update live at all. Checking for a pending/running
+        # "Merge branch" Job closes that gap: it exists from the moment the request
+        # that enqueues it returns, before any worker has touched it.
         last_job = instance.branch.jobs.order_by('created').last()
+        merge_in_progress = (
+            instance.branch.status == BranchStatusChoices.MERGING
+            or (
+                last_job is not None
+                and last_job.name == 'Merge branch'
+                and last_job.status in JobStatusChoices.ENQUEUED_STATE_CHOICES
+            )
+        )
         merge_failed = (
             not is_merged
             and last_job is not None

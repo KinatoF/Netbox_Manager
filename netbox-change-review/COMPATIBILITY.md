@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.17  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.16  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.15  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.14  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -180,3 +181,15 @@ once the branch leaves the Merging status (merged, or reverted on failure) since
 server response it swaps in no longer carries the polling trigger. If the branch's last
 merge job failed, a banner links straight to its job log. No migration required - purely
 a view/template change, reading netbox_branching's own `branch.status` and `branch.jobs`.
+
+0.1.17 fixes a real gap in 0.1.16's live merge progress: `branch.status` only flips to
+Merging from *inside* netbox_branching's `Branch.merge()`, once a worker actually picks
+the job up - but the Job row itself (status=pending) is created synchronously in the
+same request that enqueues the merge and redirects back to this page. Relying on
+`branch.status` alone left a brief window - the very first page load right after
+clicking "Merge now" - where nothing was there yet to poll on; a user who didn't happen
+to reload again during the (often sub-second) stretch where `branch.status` actually
+said Merging never saw this update live at all, even though the branch's own page
+clearly showed it passing through that status. Now also treated as "in progress"
+whenever a pending or running "Merge branch" Job exists for the branch, which is true
+from the moment the enqueuing request returns. No migration required.

@@ -55,6 +55,45 @@ class MergeProgressTestCase(TestCase):
         self.assertIn('hx-select="#cr-hero"', body)
         self.assertIn('Merging...', body)
 
+    def test_pending_merge_job_polls_before_branch_status_catches_up(self):
+        # Regression test: netbox_branching only flips branch.status to Merging from
+        # *inside* the job's own run(), once a worker actually picks it up - but
+        # Job.enqueue() creates the Job row (status=pending) synchronously in the same
+        # request that redirects back to this page right after "Merge now" is clicked.
+        # That first page load - while branch.status still reads whatever it was
+        # before (e.g. Ready) - must already poll, or a user who doesn't happen to
+        # reload again during the brief window where branch.status actually says
+        # Merging never sees this update live at all.
+        self.assertNotEqual(self.branch.status, BranchStatusChoices.MERGING)
+        Job.objects.create(
+            object_type=ContentType.objects.get_for_model(Branch),
+            object_id=self.branch.pk,
+            name='Merge branch',
+            status=JobStatusChoices.STATUS_PENDING,
+            user=self.superuser,
+            job_id=uuid.uuid4(),
+        )
+
+        response = self._get()
+        body = response.content.decode()
+        self.assertIn('hx-trigger="every 2s"', body)
+        self.assertIn('Merging...', body)
+
+    def test_completed_merge_job_does_not_poll(self):
+        Job.objects.create(
+            object_type=ContentType.objects.get_for_model(Branch),
+            object_id=self.branch.pk,
+            name='Merge branch',
+            status=JobStatusChoices.STATUS_COMPLETED,
+            started=timezone.now(),
+            completed=timezone.now(),
+            user=self.superuser,
+            job_id=uuid.uuid4(),
+        )
+
+        response = self._get()
+        self.assertNotIn('hx-trigger', response.content.decode())
+
     def test_merge_failed_banner_shown(self):
         job = Job.objects.create(
             object_type=ContentType.objects.get_for_model(Branch),
