@@ -8,7 +8,7 @@ class ChangeReviewConfig(PluginConfig):
         'Policy-driven review and approval workflow for branches created with netbox-branching. '
         'Original implementation, not affiliated with or derived from NetBox Labs.'
     )
-    version = '0.1.18'
+    version = '0.1.19'
     author = 'Netbox Manager contributors'
     base_url = 'change-review'
     min_version = '4.7.0'

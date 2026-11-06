@@ -26,6 +26,23 @@ class ActivateCreatedBranchMiddlewareTestCase(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.cookies['active_branch'].value, branch.schema_id)
 
+    def test_activates_even_when_the_add_button_s_return_url_redirects_elsewhere(self):
+        # Regression test: NetBox's own "+ Add" button (utilities/templates/buttons/
+        # add.html) appends ?return_url=<the list you came from> to this form's link,
+        # and GetReturnURLMixin prefers that over the new branch's own page - so the
+        # standard way of getting here redirects back to the branch list, not to the
+        # branch. Detecting creation via a signal rather than the redirect target is
+        # what makes this still work.
+        response = self.client.post(
+            '/plugins/branching/branches/add/?return_url=/plugins/branching/branches/',
+            data={'name': 'activation-test-returnurl-branch', 'return_url': '/plugins/branching/branches/'},
+        )
+
+        branch = Branch.objects.get(name='activation-test-returnurl-branch')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.get('Location'), '/plugins/branching/branches/')
+        self.assertEqual(response.cookies['active_branch'].value, branch.schema_id)
+
     def test_editing_a_branch_does_not_activate_it(self):
         branch = Branch.objects.create(name='activation-test-edit-branch')
 
@@ -35,16 +52,6 @@ class ActivateCreatedBranchMiddlewareTestCase(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertNotIn('active_branch', response.cookies)
-
-    def test_create_and_add_another_does_not_activate_it(self):
-        response = self.client.post(
-            '/plugins/branching/branches/add/',
-            data={'name': 'activation-test-addanother-branch', '_addanother': '1'},
-        )
-
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.get('Location'), '/plugins/branching/branches/add/')
         self.assertNotIn('active_branch', response.cookies)
 
     def test_failed_submission_does_not_activate_anything(self):

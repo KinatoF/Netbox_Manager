@@ -38,16 +38,22 @@ _EVENT_TYPE_BY_STATUS = {
 }
 
 
-def _notify_author(change_request, event_type, actor=None):
+def _notify_author(change_request, event_type, actor=None, object_repr=None):
     object_type = ObjectType.objects.get_for_model(change_request)
 
     if change_request.created_by_id:
-        Notification.objects.update_or_create(
+        notification, _created = Notification.objects.update_or_create(
             object_type=object_type,
             object_id=change_request.pk,
             user_id=change_request.created_by_id,
             defaults={'event_type': event_type},
         )
+        if object_repr:
+            # Notification.save() always overwrites object_repr with str(self.object)
+            # when self.object resolves - passing it through `defaults` above would be
+            # silently clobbered the instant update_or_create() calls save(). A raw
+            # queryset update, bypassing save() entirely, is the only way it sticks.
+            Notification.objects.filter(pk=notification.pk).update(object_repr=object_repr[:200])
 
     event_rules = EventRule.objects.filter(
         event_types__contains=[event_type],
@@ -85,4 +91,8 @@ def notify_comment(review):
     change_request = review.change_request
     if not change_request.created_by_id or change_request.created_by_id == review.reviewer_id:
         return
-    _notify_author(change_request, CHANGE_REQUEST_COMMENTED, actor=review.reviewer)
+    reviewer_name = review.reviewer.get_full_name() or review.reviewer.username
+    _notify_author(
+        change_request, CHANGE_REQUEST_COMMENTED, actor=review.reviewer,
+        object_repr=f'{reviewer_name} commented on {change_request}',
+    )

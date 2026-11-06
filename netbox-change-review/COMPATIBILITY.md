@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.19  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.18  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.17  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.16  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -206,3 +207,23 @@ netbox_branching's own `get_active_branch()` treats a not-yet-ready branch named
 cookie as "no active branch" (silently falling back to main) rather than an error, so
 the user just keeps seeing main for the brief window before the branch is actually
 ready, then starts seeing it with no further action once it is. No migration required.
+
+0.1.19 names the commenter in a change request's "commented on" notification - e.g.
+"alice commented on Fix VLAN assignment" instead of just the change request's own
+title, which on its own didn't say who. `Notification.save()` always overwrites
+`object_repr` with `str(self.object)` whenever it's set, so passing a custom one
+through `update_or_create()`'s `defaults` is silently clobbered the instant it saves;
+this writes it with a raw queryset `.update()` afterward instead, which bypasses
+`save()` entirely. No migration required.
+
+0.1.19 also fixes a real bug in 0.1.18's branch auto-activation: it detected creation
+by checking whether the response redirected to the new branch's own page, but
+NetBox's own "+ Add" button appends `?return_url=<the list you came from>` to the add
+form's link, and `GetReturnURLMixin` prefers that return URL over the branch's own
+`get_absolute_url()` - so the standard way of getting to this form (clicking "+ Add"
+from the branch list) almost always redirects back to the list, never to the branch,
+and the cookie never got set. Now detected via a one-off `post_save` receiver
+(cross-checked against `Branch.owner`, set to the requesting user on creation, so a
+concurrent request creating a branch in another thread can't have its branch
+activated instead) rather than the redirect target, so it works regardless of where
+the response ends up. No migration required.

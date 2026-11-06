@@ -158,7 +158,9 @@ of developing this fork.
    the moment it reaches Approved, Rejected, or Merged, so they learn the outcome without
    having to watch the page - and also whenever it receives a plain comment (a
    "Commented" review, no decision either way), since every review carries a free-text
-   comment worth surfacing on its own. These four events are also registered NetBox
+   comment worth surfacing on its own; the comment notification names who left it
+   (e.g. "alice commented on Fix VLAN assignment"). These four events are also
+   registered NetBox
    EventTypes (`change_review.change_request_approved/rejected/merged/commented`):
    unlike the "submitted for review" notification above, an admin can attach a webhook,
    script, or notification group to any of them from the ordinary **Event Rules** admin

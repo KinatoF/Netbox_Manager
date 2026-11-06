@@ -187,6 +187,17 @@ class NotifyCommentTestCase(TestCase):
         notification = self._notifications_for(change_request, self.author).get()
         self.assertEqual(notification.event_type, CHANGE_REQUEST_COMMENTED)
 
+    def test_comment_notification_names_the_commenter(self):
+        change_request = self._make_change_request('comment-event-reviewer-name')
+
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_COMMENTED,
+        )
+
+        notification = self._notifications_for(change_request, self.author).get()
+        self.assertIn('alice-commentevent', notification.object_repr)
+        self.assertIn('comment-event-reviewer-name', notification.object_repr)
+
     def test_author_commenting_on_their_own_request_does_not_notify(self):
         change_request = self._make_change_request('comment-event-self')
 
