@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.16  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.15  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.14  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.13  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -170,3 +171,12 @@ Skipped when the author comments on their own request. If the same review is als
 tips the request to Approved/Rejected, the more specific status notification wins -
 NetBox allows only one notification per (object, recipient), and which one is left
 standing matters. No migration required.
+
+0.1.16 adds live merge progress to the change request page: while the branch is
+actively merging, the status card polls itself (htmx, every 2 seconds) and shows a
+spinner and a disabled "Merging..." button instead of the normal "Merge now" one - no
+more manually refreshing to find out whether a merge finished. Polling stops on its own
+once the branch leaves the Merging status (merged, or reverted on failure) since the
+server response it swaps in no longer carries the polling trigger. If the branch's last
+merge job failed, a banner links straight to its job log. No migration required - purely
+a view/template change, reading netbox_branching's own `branch.status` and `branch.jobs`.

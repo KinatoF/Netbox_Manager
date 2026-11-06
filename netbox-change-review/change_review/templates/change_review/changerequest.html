@@ -20,13 +20,27 @@
 
 <div class="row mb-3">
   <div class="col col-md-7">
-    <div class="card">
+    <div class="card" id="cr-hero"
+         {% if merge_in_progress %}
+         hx-get="{{ request.get_full_path }}" hx-trigger="every 2s" hx-select="#cr-hero" hx-swap="outerHTML"
+         {% endif %}>
       <div class="card-body bg-{{ hero_color }}-subtle border-bottom border-{{ hero_color }}-subtle">
         <div class="d-flex align-items-start gap-3">
-          <i class="mdi mdi-{{ hero_icon }} text-{{ hero_color }}" style="font-size: 2rem; line-height: 1"></i>
+          {% if merge_in_progress %}
+            <div class="spinner-border text-{{ hero_color }}" style="width: 2rem; height: 2rem" role="status">
+              <span class="visually-hidden">{% trans "Merging..." %}</span>
+            </div>
+          {% else %}
+            <i class="mdi mdi-{{ hero_icon }} text-{{ hero_color }}" style="font-size: 2rem; line-height: 1"></i>
+          {% endif %}
           <div class="flex-grow-1">
             <div class="d-flex align-items-center gap-2 flex-wrap">
               <span class="fs-5 fw-bold text-{{ hero_color }}-emphasis">{{ object.get_status_display }}</span>
+              {% if merge_in_progress %}
+                <span class="badge text-bg-primary">
+                  <i class="mdi mdi-source-merge"></i> {% trans "Merging..." %}
+                </span>
+              {% endif %}
               {% if is_approved and not is_merged %}
                 <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="bottom"
                       title="{% trans 'An indirect change elsewhere (a rule, a policy, a reviewer group) can no longer revert this status. Only a new review requesting changes, or the branch receiving new changes, can still do that.' %}">
@@ -40,7 +54,9 @@
               {% endif %}
             </div>
             <div class="text-secondary mt-1">
-              {% if is_merged %}
+              {% if merge_in_progress %}
+                {% trans "Merging the branch into main - this page updates automatically." %}
+              {% elif is_merged %}
                 {% if object.branch.merged_time %}
                   {% blocktrans with when=object.branch.merged_time|isodatetime:"minutes" %}Merged into main on {{ when }}.{% endblocktrans %}
                 {% else %}
@@ -52,8 +68,22 @@
             </div>
           </div>
         </div>
+        {% if merge_failed %}
+          <div class="alert alert-danger d-flex align-items-center gap-2 mt-3 mb-0 py-2">
+            <i class="mdi mdi-alert-circle"></i>
+            <span>
+              {% trans "The last merge attempt failed." %}
+              <a href="{{ last_merge_job.get_absolute_url }}">{% trans "View job log" %}</a>
+            </span>
+          </div>
+        {% endif %}
         <div class="d-flex gap-2 mt-3">
-          {% if can_merge_perm and not is_merged %}
+          {% if merge_in_progress %}
+            <button type="button" class="btn btn-sm btn-primary disabled" aria-disabled="true">
+              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+              {% trans "Merging..." %}
+            </button>
+          {% elif can_merge_perm and not is_merged %}
             {% if is_approved %}
               <form action="{% url 'plugins:change_review:changerequest_merge' pk=object.pk %}" method="post" class="d-inline">
                 {% csrf_token %}

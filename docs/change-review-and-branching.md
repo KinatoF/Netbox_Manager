@@ -143,7 +143,10 @@ of developing this fork.
    `netbox_branching.merge_branch` permission can click the **Merge now** button that
    appears on the change request's page once it's approved (a shortcut for
    netbox_branching's own "Merge" button on the branch's page), or merging can happen
-   automatically - see `auto_merge` below.
+   automatically - see `auto_merge` below. While the merge is running, the page updates
+   itself automatically every couple of seconds - no need to keep refreshing to find out
+   whether it's done. If the branch's last merge attempt failed, a banner links straight
+   to that job's log.
 7. Once the branch is actually merged, the change request flips to a fourth, terminal
    status - **Merged** - and locks there for good: no further review, rule, or policy
    change can move it off that status. Approving or requesting changes no longer means

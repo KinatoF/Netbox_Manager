@@ -5,7 +5,9 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 from django.views.generic import View
+from netbox_branching.choices import BranchStatusChoices
 
+from core.choices import JobStatusChoices
 from netbox.object_actions import BulkExport
 from netbox.plugins import get_plugin_config
 from netbox.views import generic
@@ -186,6 +188,18 @@ class ChangeRequestView(generic.ObjectView):
                 else _('This change request has not been approved yet.')
             )
 
+        # Live progress: while the branch is actively merging, the hero card below
+        # polls itself (hx-trigger) until the branch leaves that transitional status,
+        # rather than requiring a manual page refresh to find out the merge finished.
+        merge_in_progress = instance.branch.status == BranchStatusChoices.MERGING
+        last_job = instance.branch.jobs.order_by('created').last()
+        merge_failed = (
+            not is_merged
+            and last_job is not None
+            and last_job.name == 'Merge branch'
+            and last_job.status == JobStatusChoices.STATUS_FAILED
+        )
+
         change_rows, changes_count = get_branch_changes(instance.branch, is_merged)
         remaining_changes_count = max(0, changes_count - len(change_rows))
 
@@ -195,6 +209,9 @@ class ChangeRequestView(generic.ObjectView):
             'is_approved': approved,
             'is_rejected': rejected,
             'is_merged': is_merged,
+            'merge_in_progress': merge_in_progress,
+            'merge_failed': merge_failed,
+            'last_merge_job': last_job if merge_failed else None,
             'review_form': forms.ChangeRequestReviewForm(),
             'hero_subtitle': hero_subtitle,
             'hero_color': hero_color,
