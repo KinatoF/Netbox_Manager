@@ -1,0 +1,60 @@
+"""
+Verifies that creating a branch switches the user onto it - see
+branch_activation.ActivateCreatedBranchMiddleware.
+"""
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+from netbox_branching.models import Branch
+
+User = get_user_model()
+
+
+class ActivateCreatedBranchMiddlewareTestCase(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_superuser(username='activate-branch-superuser', email='', password='x')
+
+    def setUp(self):
+        self.client = Client()
+        self.client.force_login(self.user)
+
+    def test_creating_a_branch_activates_it(self):
+        response = self.client.post('/plugins/branching/branches/add/', data={'name': 'activation-test-branch'})
+
+        branch = Branch.objects.get(name='activation-test-branch')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['active_branch'].value, branch.schema_id)
+
+    def test_editing_a_branch_does_not_activate_it(self):
+        branch = Branch.objects.create(name='activation-test-edit-branch')
+
+        response = self.client.post(
+            f'/plugins/branching/branches/{branch.pk}/edit/',
+            data={'name': 'activation-test-edit-branch', 'description': 'edited'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('active_branch', response.cookies)
+
+    def test_create_and_add_another_does_not_activate_it(self):
+        response = self.client.post(
+            '/plugins/branching/branches/add/',
+            data={'name': 'activation-test-addanother-branch', '_addanother': '1'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.get('Location'), '/plugins/branching/branches/add/')
+        self.assertNotIn('active_branch', response.cookies)
+
+    def test_failed_submission_does_not_activate_anything(self):
+        response = self.client.post('/plugins/branching/branches/add/', data={})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('active_branch', response.cookies)
+
+    def test_get_request_is_untouched(self):
+        response = self.client.get('/plugins/branching/branches/add/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('active_branch', response.cookies)

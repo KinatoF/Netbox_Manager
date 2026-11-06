@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.18  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.17  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.16  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.15  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -193,3 +194,15 @@ said Merging never saw this update live at all, even though the branch's own pag
 clearly showed it passing through that status. Now also treated as "in progress"
 whenever a pending or running "Merge branch" Job exists for the branch, which is true
 from the moment the enqueuing request returns. No migration required.
+
+0.1.18 switches the user onto a branch immediately after creating it (new
+`ActivateCreatedBranchMiddleware`, registered alongside `RequireBranchMiddleware`):
+no more separate "switch branch" step right after clicking "Add" on the branch form.
+Scoped specifically to that form - editing an existing branch, "Create and add
+another" (which lands back on the add form, not the new branch), bulk import, and the
+REST API are all left untouched. Safe to set the activation cookie before the
+branch's own asynchronous provisioning job has necessarily finished:
+netbox_branching's own `get_active_branch()` treats a not-yet-ready branch named by
+cookie as "no active branch" (silently falling back to main) rather than an error, so
+the user just keeps seeing main for the brief window before the branch is actually
+ready, then starts seeing it with no further action once it is. No migration required.
