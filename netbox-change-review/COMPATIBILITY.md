@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.20  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.19  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.18  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.17  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -227,3 +228,26 @@ and the cookie never got set. Now detected via a one-off `post_save` receiver
 concurrent request creating a branch in another thread can't have its branch
 activated instead) rather than the redirect target, so it works regardless of where
 the response ends up. No migration required.
+
+0.1.20 fixes two more real gaps in the same feature:
+
+* It now lands the user on the newly created branch's own page, not wherever
+  `return_url` said (almost always the branch list, which is why 0.1.19's activation
+  - correct on its own - still didn't look like anything had happened: the cookie was
+  set, but the page the user was looking at showed no change until their next
+  navigation). "Create and add another" and a "quick add" submission are left
+  untouched, since they don't navigate anywhere sensible to activate.
+* Switched from setting the activation cookie directly to redirecting with
+  netbox_branching's own `?_branch=<schema_id>` activation query parameter instead -
+  the same mechanism its "Switch branch" links use. Setting the cookie directly was
+  unreliable: netbox_branching's own BranchMiddleware is listed ahead of this
+  plugin's (PLUGINS lists netbox_branching first, for unrelated schema-routing
+  reasons), making it the *outer* middleware, so its own post-response cookie logic
+  runs *after* this plugin's on the way out - and would silently overwrite or delete
+  a cookie set directly on the response the instant the incoming request already
+  carried a stale or not-yet-ready branch cookie (e.g. creating a second branch
+  before the first had finished provisioning). The query-param redirect sidesteps
+  that: it's resolved and applied within netbox_branching's own single middleware
+  pass over the next request, with nothing else touching the response's cookies.
+
+No migration required for either fix.
