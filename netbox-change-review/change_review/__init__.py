@@ -8,7 +8,7 @@ class ChangeReviewConfig(PluginConfig):
         'Policy-driven review and approval workflow for branches created with netbox-branching. '
         'Original implementation, not affiliated with or derived from NetBox Labs.'
     )
-    version = '0.1.21'
+    version = '0.1.22'
     author = 'Netbox Manager contributors'
     base_url = 'change-review'
     min_version = '4.7.0'
@@ -38,6 +38,7 @@ class ChangeReviewConfig(PluginConfig):
     middleware = [
         'change_review.middleware.RequireBranchMiddleware',
         'change_review.branch_activation.ActivateCreatedBranchMiddleware',
+        'change_review.branch_deletion.AutoDeactivateForBranchDeleteMiddleware',
     ]
 
     def ready(self):

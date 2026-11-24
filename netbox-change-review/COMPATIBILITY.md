@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.22  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.21  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.20  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.19  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -265,3 +266,22 @@ ours to modify) is shown instead whenever the branch isn't ready yet: a small
 interstitial that polls (htmx, every second) until it is, then redirects to that same
 `?_branch=` URL itself, which succeeds once the branch is actually ready. No migration
 required.
+
+0.1.22 fixes deleting the branch you currently have active: netbox_branching's own
+`Branch.delete()` deliberately refuses to delete the branch active for the request
+(deleting one drops the Postgres schema a request's connection may still be routed to),
+and NetBox's generic delete view surfaces that refusal as a flashed error message and
+redirects back to the branch's own page - correct behavior, but easy to miss (you land
+back on the very page you started from), with no obvious next step short of finding
+netbox_branching's own "Deactivate" button and starting the deletion over. A new
+`AutoDeactivateForBranchDeleteMiddleware` (`change_review/branch_deletion.py`) now
+redirects the delete confirmation's GET through netbox_branching's own `?_branch=`
+deactivation query parameter first whenever it's for the currently active branch - the
+same one its "Deactivate" button itself links to - so by the time the confirmation
+modal/page is shown and "Delete" is clicked, the branch is already deactivated and the
+deletion goes through normally, in what still reads as a single click. Mutating the
+request's cookie or branch state directly from a later middleware, instead, would have
+been too late: both netbox_branching's own `BranchMiddleware` and the request-scoped
+active-branch context var resolve from the *original* incoming request before this
+plugin's own middleware ever runs - the same class of ordering issue fixed by 0.1.20's
+redirect for branch activation. No migration required.
