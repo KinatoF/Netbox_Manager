@@ -1,0 +1,16 @@
+{% extends 'base/layout.html' %}
+{% load i18n %}
+
+{% block content %}
+<div id="branch-activating" class="d-flex flex-column align-items-center justify-content-center text-center"
+     style="min-height: 60vh"
+     hx-get="{{ request.path }}" hx-trigger="every 1s" hx-select="#branch-activating" hx-swap="outerHTML">
+  <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem" role="status">
+    <span class="visually-hidden">{% trans "Loading..." %}</span>
+  </div>
+  <h4>{% trans "Preparing your branch" %}&hellip;</h4>
+  <p class="text-secondary">
+    {% blocktrans with branch=branch %}Branch {{ branch }} is being provisioned. You'll be taken to it automatically once it's ready.{% endblocktrans %}
+  </p>
+</div>
+{% endblock %}

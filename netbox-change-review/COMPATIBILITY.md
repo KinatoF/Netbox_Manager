@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.21  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.20  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.19  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.18  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -251,3 +252,16 @@ the response ends up. No migration required.
   pass over the next request, with nothing else touching the response's cookies.
 
 No migration required for either fix.
+
+0.1.21 closes the real remaining gap: the `?_branch=` redirect from 0.1.20 lands on
+the branch's own page, but if the branch's asynchronous provisioning job hasn't
+finished yet, netbox_branching's own activation logic for that query parameter shows
+its own "not ready" message and leaves the user on main - with nothing to indicate it
+will ever change short of a manual reload, which read as "the branch never actually
+activates" even though the fix up to that point was otherwise working correctly. A
+new `BranchActivatingView` (`change_review/branch_activating.py`, registered onto
+netbox_branching's own Branch model via `register_model_view()` - its views aren't
+ours to modify) is shown instead whenever the branch isn't ready yet: a small
+interstitial that polls (htmx, every second) until it is, then redirects to that same
+`?_branch=` URL itself, which succeeds once the branch is actually ready. No migration
+required.

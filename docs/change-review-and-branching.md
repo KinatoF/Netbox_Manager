@@ -222,9 +222,11 @@ upgrade (as the install/upgrade instructions already say) remains the belt-and-b
 way to be sure.
 
 Creating a branch (the "Add" form under **Branching → Branches**) switches you onto
-it immediately - no separate "switch branch" step afterward. Editing an existing
-branch, "Create and add another", bulk import, and the REST API are all left
-untouched; only landing on a newly created branch's own page activates it.
+it immediately - no separate "switch branch" step afterward. If the branch is still
+being provisioned, a brief "Preparing your branch..." page polls automatically and
+takes you to it the moment it's ready, rather than silently leaving you on main.
+Editing an existing branch, "Create and add another", bulk import, and the REST API
+are all left untouched; only creating a new branch activates it.
 
 ## 6. Protecting main (optional)
 

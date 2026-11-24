@@ -20,12 +20,17 @@ class ActivateCreatedBranchMiddlewareTestCase(TestCase):
         self.client = Client()
         self.client.force_login(self.user)
 
-    def test_creating_a_branch_redirects_with_activation_query_param(self):
+    def test_creating_a_branch_redirects_to_the_activating_interstitial(self):
+        # A freshly created branch is never ready yet (provisioning is an
+        # asynchronous job) - see test_branch_activating.py for what happens there.
         response = self.client.post('/plugins/branching/branches/add/', data={'name': 'activation-test-branch'})
 
         branch = Branch.objects.get(name='activation-test-branch')
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.get('Location'), f'{branch.get_absolute_url()}?_branch={branch.schema_id}')
+        self.assertEqual(
+            response.get('Location'),
+            f'/plugins/branching/branches/{branch.pk}/activating/',
+        )
 
     def test_activates_even_when_the_add_button_s_return_url_redirects_elsewhere(self):
         # Regression test: NetBox's own "+ Add" button (utilities/templates/buttons/
@@ -41,7 +46,10 @@ class ActivateCreatedBranchMiddlewareTestCase(TestCase):
 
         branch = Branch.objects.get(name='activation-test-returnurl-branch')
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.get('Location'), f'{branch.get_absolute_url()}?_branch={branch.schema_id}')
+        self.assertEqual(
+            response.get('Location'),
+            f'/plugins/branching/branches/{branch.pk}/activating/',
+        )
 
     def test_following_the_redirect_actually_activates_the_branch_once_ready(self):
         # End-to-end: the activation query param is only half the story - it has to
@@ -55,7 +63,9 @@ class ActivateCreatedBranchMiddlewareTestCase(TestCase):
         branch.status = BranchStatusChoices.READY
         branch.save(update_merge_sync_fields=True)
 
-        follow_up = self.client.get(response.get('Location'))
+        # Follow the interstitial's own htmx poll through to the final activation URL.
+        interstitial = self.client.get(response.get('Location'), HTTP_HX_REQUEST='true')
+        follow_up = self.client.get(interstitial.get('HX-Redirect'))
 
         self.assertEqual(follow_up.cookies['active_branch'].value, branch.schema_id)
 

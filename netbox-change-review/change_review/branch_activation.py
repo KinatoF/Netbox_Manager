@@ -36,11 +36,14 @@ another form, and redirecting the whole page away would break that flow). Neithe
 activates the branch - a corner case outside what was asked for, and not worth the
 same cookie-ordering risk the query-param redirect exists to avoid.
 
-If the branch isn't ready by the time this redirect lands (its own asynchronous
-provisioning job hasn't necessarily finished yet), netbox_branching's own
-get_active_branch() shows its own "not ready" message and leaves the user on main -
-transient and self-resolving the moment the user reloads or navigates again, once
-provisioning has caught up.
+If the branch isn't ready yet by the time this redirect would land (its own
+asynchronous provisioning job hasn't necessarily finished), going straight to the
+`?_branch=` URL would hit netbox_branching's own "not ready" message and leave the
+user on main with no indication anything would ever change short of a manual reload -
+so this instead sends them to branch_activating.BranchActivatingView, a small
+interstitial (registered onto netbox_branching's own Branch model, since its own
+views aren't ours to modify) that polls until the branch is ready and then redirects
+to that same `?_branch=` URL itself, which succeeds by then.
 """
 from django.db.models.signals import post_save
 from django.shortcuts import redirect
@@ -96,6 +99,8 @@ class ActivateCreatedBranchMiddleware:
             and '_quickadd' not in request.POST
             and response.status_code in (301, 302, 303)
         ):
-            return redirect(f'{branch.get_absolute_url()}?{QUERY_PARAM}={branch.schema_id}')
+            if branch.ready:
+                return redirect(f'{branch.get_absolute_url()}?{QUERY_PARAM}={branch.schema_id}')
+            return redirect(reverse('plugins:netbox_branching:branch_activating', kwargs={'pk': branch.pk}))
 
         return response
