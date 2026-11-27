@@ -106,6 +106,15 @@
           <button type="button" class="btn btn-sm btn-outline-secondary" id="cr-copy-link">
             <i class="mdi mdi-link-variant"></i> {% trans "Copy link" %}
           </button>
+          {% if show_author_delete %}
+            <a href="#"
+               hx-get="{% url 'plugins:change_review:changerequest_delete' pk=object.pk %}"
+               hx-target="#htmx-modal-content" hx-swap="innerHTML" hx-select="form"
+               class="btn btn-sm btn-outline-danger" role="button"
+               data-bs-toggle="modal" data-bs-target="#htmx-modal">
+              <i class="mdi mdi-trash-can-outline"></i> {% trans "Delete" %}
+            </a>
+          {% endif %}
         </div>
       </div>
       <div class="card-body">
@@ -252,7 +261,7 @@
               <i class="mdi mdi-comment-text-outline"></i> {% trans "Add comment" %}
             </button>
           </form>
-        {% else %}
+        {% elif can_review_perm %}
           <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
             {% csrf_token %}
             <div class="mb-3">
@@ -266,6 +275,26 @@
             </div>
             <button type="submit" class="btn btn-primary mt-3">{% trans "Submit Review" %}</button>
           </form>
+        {% elif is_author %}
+          <p class="text-muted small">
+            {% trans "You're not an eligible reviewer for this change request, but as its author you can still add a comment." %}
+          </p>
+          <form action="{% url 'plugins:change_review:changerequest_review' pk=object.pk %}" method="post">
+            {% csrf_token %}
+            <input type="hidden" name="status" value="commented">
+            <div>
+              <label for="{{ review_form.comment.id_for_label }}" class="form-label">{{ review_form.comment.label }}</label>
+              {{ review_form.comment }}
+              {{ review_form.comment.errors }}
+            </div>
+            <button type="submit" class="btn btn-outline-secondary mt-3">
+              <i class="mdi mdi-comment-text-outline"></i> {% trans "Add comment" %}
+            </button>
+          </form>
+        {% else %}
+          <p class="text-muted small mb-0">
+            {% trans "You don't have permission to review this change request." %}
+          </p>
         {% endif %}
       </div>
     </div>

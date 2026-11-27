@@ -180,6 +180,18 @@ class ChangeRequestView(generic.ObjectView):
             ) % {'satisfied': satisfied_count, 'total': total_rules}
             hero_color, hero_icon = ('success', 'check-circle') if approved else ('warning', 'clock-outline')
 
+        can_review_perm = request.user.has_perm('change_review.add_changerequestreview')
+        is_author = instance.created_by_id == request.user.pk
+        # Mirrors ChangeRequestDeleteView.has_permission()'s own author carve-out:
+        # NetBox's standard "Delete" button (rendered via the generic action_buttons
+        # tag) only checks change_review.delete_changerequest itself, with no notion
+        # of that carve-out, so an author who lacks it would otherwise see no way to
+        # delete their own change request at all. Shown as a separate button below
+        # rather than relying on that one, so an admin who already has the permission
+        # still sees NetBox's own standard button, not a duplicate.
+        can_delete_perm = request.user.has_perm('change_review.delete_changerequest')
+        show_author_delete = not is_merged and is_author and not can_delete_perm
+
         can_merge_perm = request.user.has_perm('netbox_branching.merge_branch')
         merge_blocked_reason = None
         if can_merge_perm and not is_merged and not approved:
@@ -236,6 +248,9 @@ class ChangeRequestView(generic.ObjectView):
             'hero_icon': hero_icon,
             'can_merge_perm': can_merge_perm,
             'merge_blocked_reason': merge_blocked_reason,
+            'can_review_perm': can_review_perm,
+            'is_author': is_author,
+            'show_author_delete': show_author_delete,
             'auto_merge_enabled': get_plugin_config('change_review', 'auto_merge'),
             'changes_count': changes_count,
             'change_rows': change_rows,
@@ -277,6 +292,22 @@ class ChangeRequestEditView(generic.ObjectEditView):
 class ChangeRequestDeleteView(generic.ObjectDeleteView):
     queryset = ChangeRequest.objects.all()
 
+    def has_permission(self):
+        if super().has_permission():
+            return True
+
+        # A change request's own author may delete it even without the
+        # change_review.delete_changerequest permission generally - mirrors the
+        # author carve-out for comments in ChangeRequestReviewSubmitView below. Once
+        # merged, though, it's a compliance record (see ChangeRequestAuditReportView)
+        # rather than a request still theirs to withdraw, so this doesn't extend to
+        # that case - same as "Merged is terminal" for reviews.
+        user = self.request.user
+        if not user.is_authenticated:
+            return False
+        change_request = self.get_object(**self.kwargs)
+        return change_request.created_by_id == user.pk and not change_request.is_merged
+
 
 @register_model_view(ChangeRequest, 'bulk_delete', path='delete', detail=False)
 class ChangeRequestBulkDeleteView(generic.BulkDeleteView):
@@ -296,17 +327,31 @@ class ChangeRequestReviewSubmitView(LoginRequiredMixin, View):
 
     def post(self, request, pk):
         change_request = get_object_or_404(self.queryset, pk=pk)
-        if not request.user.has_perm('change_review.add_changerequestreview'):
+        has_review_perm = request.user.has_perm('change_review.add_changerequestreview')
+        is_author = change_request.created_by_id == request.user.pk
+
+        # A change request's own author can always at least comment on it, even
+        # without the add_changerequestreview permission generally (e.g. they aren't
+        # in any policy's reviewer group) - approving or requesting changes is still
+        # restricted to that permission, since those are reviewer decisions, not
+        # something authorship alone should grant.
+        if not has_review_perm and not is_author:
             messages.error(request, _('You do not have permission to review change requests.'))
             return redirect(change_request.get_absolute_url())
 
         form = forms.ChangeRequestReviewForm(request.POST)
         if form.is_valid():
+            status = form.cleaned_data['status']
+
+            if not has_review_perm and is_author and status != ReviewStatusChoices.STATUS_COMMENTED:
+                messages.error(request, _('You do not have permission to review change requests.'))
+                return redirect(change_request.get_absolute_url())
+
             # Merged is terminal (see ChangeRequest.evaluate()): an approval or
             # rejection submitted against it can no longer mean anything, since the
             # branch is already merged and can't be un-merged by a review. A comment
             # is still fine - it never affects status - so only those two are blocked.
-            if change_request.is_merged and form.cleaned_data['status'] != ReviewStatusChoices.STATUS_COMMENTED:
+            if change_request.is_merged and status != ReviewStatusChoices.STATUS_COMMENTED:
                 messages.error(
                     request,
                     _('This change request has already been merged; only comments can be added.'),

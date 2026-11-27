@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.23  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.22  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.21  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.20  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -285,3 +286,26 @@ been too late: both netbox_branching's own `BranchMiddleware` and the request-sc
 active-branch context var resolve from the *original* incoming request before this
 plugin's own middleware ever runs - the same class of ordering issue fixed by 0.1.20's
 redirect for branch activation. No migration required.
+
+0.1.23 gives a change request's own author two baseline capabilities that previously
+depended entirely on admin-configured NetBox permissions, which may not cover an author
+who isn't in any policy's reviewer group:
+
+* **Commenting on their own change request.** `ChangeRequestReviewSubmitView` required
+  `change_review.add_changerequestreview` for any review at all, including a plain
+  comment - an author outside every reviewer group got "You do not have permission to
+  review change requests" even just trying to leave a note. The author can now always
+  submit a **Comment**; Approve/Request changes still require that permission, since
+  those are reviewer decisions, not something authorship alone should grant. The
+  "Submit a Review" card now also shows the right form for what the viewer can actually
+  do (full review form / comment-only / a plain "no permission" notice) instead of
+  always showing the full form and only failing on submit.
+* **Deleting their own change request.** `ChangeRequestDeleteView.has_permission()` now
+  also allows the request if the user is the change request's own `created_by`, even
+  without `change_review.delete_changerequest` generally. This doesn't extend to a
+  change request that's already **Merged** - at that point it's a compliance record
+  (see the Audit Report), not a request still theirs to withdraw, matching "Merged is
+  terminal" for reviews. Since NetBox's standard "Delete" button only checks the plain
+  permission (with no notion of this per-object carve-out), the change request page
+  also shows its own "Delete" button for exactly this case, so there's actually
+  something to click. No migration required.
