@@ -1,0 +1,117 @@
+---
+name: Publish netbox-change-review
+
+# A push of a change-review-v* tag publishes straight to PyPI (production path). A
+# manual dispatch instead publishes to Test PyPI, a rehearsal channel that never runs
+# from a tag push - useful to try out a release before cutting the real tag.
+#
+# This is unrelated to release.yml's own v*/testpypi/pypi jobs, which publish the
+# `netbox` core package itself: distinct tag prefix (change-review-v*, not v*) and
+# distinct environments (*-change-review, not testpypi/pypi), so the two can never be
+# confused or collide, and each PyPI project's own Trusted Publisher configuration
+# only has to trust the one environment meant for it.
+on:
+  push:
+    tags:
+      - 'change-review-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-change-review-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: '3.12'
+
+      - name: Install build
+        run: python -m pip install --upgrade pip build
+
+      # Catches a forgotten version bump (or a stray tag) before anything is built,
+      # let alone uploaded - PyPI never lets a filename be replaced or reused once
+      # accepted, so a mismatched release here is a release that can't be redone.
+      - name: Check the tag matches pyproject.toml's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag_version="${GITHUB_REF_NAME#change-review-v}"
+          pkg_version=$(python -c "import tomllib; print(tomllib.load(open('netbox-change-review/pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME names version $tag_version, but pyproject.toml has $pkg_version"
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: python -m build netbox-change-review
+
+      - name: Check distributions with twine
+        run: |
+          python -m pip install twine
+          python -m twine check netbox-change-review/dist/*
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: netbox-change-review-dist
+          path: netbox-change-review/dist/*
+
+  publish-testpypi:
+    name: Publish to Test PyPI
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    environment:
+      name: testpypi-change-review
+      url: https://test.pypi.org/p/netbox-change-review
+    permissions:
+      contents: read
+      id-token: write  # required for PyPI Trusted Publishing (OIDC) - no token/secret needed
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: netbox-change-review-dist
+          path: dist/
+
+      - name: Publish distributions to Test PyPI
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33  # v1.14.2
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          print-hash: true
+
+  publish-pypi:
+    name: Publish to PyPI
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/change-review-v')
+    environment:
+      name: pypi-change-review
+      url: https://pypi.org/p/netbox-change-review
+    permissions:
+      contents: read
+      id-token: write  # required for PyPI Trusted Publishing (OIDC) - no token/secret needed
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: netbox-change-review-dist
+          path: dist/
+
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33  # v1.14.2
+        with:
+          print-hash: true

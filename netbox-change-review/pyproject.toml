@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-change-review"
-version = "0.1.22"
+version = "0.1.23"
 authors = [
     {name = "Netbox Manager contributors"},
 ]
@@ -33,7 +33,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/KinatoF/Netbox_Manager"
+Homepage = "https://github.com/KinatoF/Netbox_Manager/tree/main/netbox-change-review"
 
 [tool.setuptools.packages.find]
 include = ["change_review*"]
