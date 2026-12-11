@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.24  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.23  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.22  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.21  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -309,3 +310,18 @@ who isn't in any policy's reviewer group:
   permission (with no notion of this per-object carve-out), the change request page
   also shows its own "Delete" button for exactly this case, so there's actually
   something to click. No migration required.
+
+0.1.24 adds an explicit warning before deleting a branch that still has a change
+request attached. netbox_branching's own generic delete confirmation does list the
+change request as a "dependent object" that will also be deleted - Django's deletion
+collector picks it up correctly, since `ChangeRequest.branch` is a CASCADE-on-delete FK
+onto Branch - but that notice sits inside a collapsed accordion item next to the
+ordinary "are you sure?" every delete confirmation shows, easy to miss, and this is a
+one-way trip that takes the change request's full review history with it (unlike
+deleting the change request on its own, which never touches the branch - FK CASCADE
+only runs that one direction). A new `BranchDeleteWarningMiddleware`
+(`change_review/branch_delete_warning.py`) now intercepts that confirmation whenever
+the branch actually has a change request attached, and redirects to
+`BranchDeleteWarningView` - a plain-language warning naming that change request by
+title, with its own "Yes, delete both" continuing to the real confirmation. A branch
+with no change request is completely unaffected. No migration required.

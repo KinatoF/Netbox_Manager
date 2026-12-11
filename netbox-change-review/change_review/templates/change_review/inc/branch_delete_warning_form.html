@@ -1,0 +1,30 @@
+{% load i18n %}
+<form action="#" method="get">
+  <div class="modal-header">
+    <h5 class="modal-title text-danger">
+      <i class="mdi mdi-alert"></i> {% trans "This branch has a change request" %}
+    </h5>
+  </div>
+  <div class="modal-body">
+    <p>
+      {% blocktrans with branch=branch title=change_request.title status=change_request.get_status_display %}
+        Deleting branch <strong>{{ branch }}</strong> will also permanently delete its change
+        request <strong>&ldquo;{{ title }}&rdquo;</strong> (status: {{ status }}), including its
+        full review history. This cannot be undone.
+      {% endblocktrans %}
+    </p>
+    <p class="mb-0">{% trans "Are you sure you want to continue?" %}</p>
+  </div>
+  <div class="modal-footer">
+    {% if is_modal %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{% trans "Cancel" %}</button>
+      <a href="#" role="button" class="btn btn-danger"
+         hx-get="{{ continue_url }}" hx-target="#htmx-modal-content" hx-swap="innerHTML" hx-select="form">
+        {% trans "Yes, delete both" %}
+      </a>
+    {% else %}
+      <a href="{{ branch.get_absolute_url }}" class="btn btn-outline-secondary">{% trans "Cancel" %}</a>
+      <a href="{{ continue_url }}" class="btn btn-danger">{% trans "Yes, delete both" %}</a>
+    {% endif %}
+  </div>
+</form>

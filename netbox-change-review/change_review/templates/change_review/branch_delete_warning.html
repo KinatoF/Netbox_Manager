@@ -1,0 +1,12 @@
+{% extends 'base/layout.html' %}
+{% load i18n %}
+
+{% block content %}
+<div class="row justify-content-center mt-5">
+  <div class="col col-md-6">
+    <div class="card">
+      {% include 'change_review/inc/branch_delete_warning_form.html' with is_modal=False %}
+    </div>
+  </div>
+</div>
+{% endblock %}
