@@ -1,6 +1,8 @@
 """
-Notifies reviewers that a change request awaits them, the moment a policy with rules is
-assigned to it (see signals.handle_policies_changed).
+Notifies reviewers that a change request awaits them: the moment a policy with rules is
+assigned to it (see signals.handle_policies_changed), and again whenever it bounces back
+into the review queue after being Approved or Rejected - a stale or withdrawn review
+(see ChangeRequest.evaluate()).
 
 This creates Notification objects directly rather than going through NetBox's generic
 NotificationGroup/EventRule system: that system's recipient groups are fixed and
@@ -9,8 +11,11 @@ reviewer group on one of the change request's own assigned, enabled policies - a
 specific to each change request and only knowable by asking this plugin's own models.
 Notification.objects.update_or_create() is idempotent per (object, user), matching the
 pattern NotificationGroup.notify() itself uses, so calling this again later (e.g. a
-second policy added afterward) only ever adds notifications for newly-eligible
-reviewers, never duplicates.
+second policy added afterward, or the request returning to the queue) only ever reuses
+the same row per reviewer, never duplicates - but always resets `read` back to unread,
+since update_or_create's `defaults` only touch the fields named here: without it, a
+reviewer who already dismissed the original notification would never see this one
+resurface, even though it represents a fresh need for their attention.
 """
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -45,5 +50,5 @@ def notify_reviewers(change_request):
             object_type=object_type,
             object_id=change_request.pk,
             user=user,
-            defaults={'event_type': CHANGE_REQUEST_SUBMITTED},
+            defaults={'event_type': CHANGE_REQUEST_SUBMITTED, 'read': None},
         )

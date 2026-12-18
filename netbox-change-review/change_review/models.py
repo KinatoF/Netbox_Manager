@@ -282,6 +282,18 @@ class ChangeRequest(NetBoxModel):
                 from .status_events import notify_status_change
 
                 notify_status_change(self, new_status)
+
+                # Only ever reached here with the request landing on Needs review
+                # (changed implies new_status differs from whatever it was), i.e. it
+                # just bounced back into the review queue - a stale or withdrawn
+                # review on an Approved/Rejected request, never its initial creation
+                # (which starts at Needs review already, so evaluate() has nothing to
+                # change). Reviewers who already acted on it need telling again: the
+                # same notify_reviewers() the initial policy assignment itself uses.
+                if new_status == ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW:
+                    from .notifications import notify_reviewers
+
+                    notify_reviewers(self)
         return changed
 
     @property

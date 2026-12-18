@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.30  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.29  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.28  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.27  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -378,3 +379,22 @@ close circle for Rejected, a check decagram for Merged. Picked from a plain
 `status -> icon` mapping against the already-stored `status` field (no extra query per
 row), colored via the existing `get_status_color()` model method so the icon always
 matches the status badge next to it. No migration required.
+
+0.1.30 fixes a gap reported after shipping 0.1.29: a change request bouncing back from
+Approved or Rejected into Needs review - a stale or withdrawn review, or a branch
+resync rendering reviews stale (see `ChangeRequest.evaluate()`) - never notified
+reviewers again. `notifications.notify_reviewers()` was previously only ever called
+once, from the initial policy assignment (`signals.handle_policies_changed()`); the
+plugin's own live nav badge and list icon (both computed fresh from
+`pending_for_reviewer()` on every page load) already picked this up correctly, but
+NetBox's own Notification (the bell) did not, so a reviewer who wasn't actively
+browsing had no signal at all that the request needed them again. `evaluate()` now
+also calls `notify_reviewers()` whenever a change request lands on Needs review as a
+result of an actual change (never at creation, which starts there already with nothing
+to notify about yet - that's still handled by the initial policy assignment).
+`notify_reviewers()` itself now also resets `read` back to unread on its
+`update_or_create()` call: without that, a reviewer who had already dismissed the
+original "please review" notification would keep seeing it as read even once it
+represents a fresh need for their attention, since `update_or_create()`'s `defaults`
+only touch the fields passed to it. Still exactly one notification row per reviewer per
+change request - resurfaced, never duplicated. No migration required.

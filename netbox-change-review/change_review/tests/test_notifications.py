@@ -1,18 +1,22 @@
 """
 Verifies that reviewers are notified (extras.models.Notification) when a policy is
 assigned to a change request - see notifications.notify_reviewers(), triggered from
-signals.handle_policies_changed().
+signals.handle_policies_changed() - and again whenever the request bounces back into
+the review queue after being Approved or Rejected - see ChangeRequest.evaluate().
 """
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
+from django.utils import timezone
 from netbox_branching.models import Branch
+from netbox_branching.signals import post_sync
 
 from extras.models import Notification
 from users.models import Group
 
+from ..choices import ChangeRequestStatusChoices, ReviewStatusChoices
 from ..events import CHANGE_REQUEST_SUBMITTED
-from ..models import ChangeRequest, ReviewPolicy, ReviewPolicyRule
+from ..models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 User = get_user_model()
 
@@ -99,3 +103,57 @@ class NotifyReviewersTestCase(TestCase):
         notify_reviewers(change_request)
 
         self.assertEqual(self._notifications_for(change_request).filter(user=self.alice).count(), 1)
+
+    def test_bouncing_back_to_needs_review_renotifies_reviewers(self):
+        # Both rules (one per group) require a single approval, so both alice and bob
+        # must approve before this is satisfied.
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify bounce-back change')
+        change_request.policies.set([self.policy])
+
+        self._notifications_for(change_request).update(read=timezone.now())
+
+        alice_review = ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
+
+        # A resync renders both approvals stale, bouncing the request back to Needs
+        # review - both reviewers should be notified again, not left marked read from
+        # their earlier (now-stale) approval.
+        self.branch.last_sync = timezone.now()
+        self.branch.save(update_merge_sync_fields=True)
+        post_sync.send(sender=Branch, branch=self.branch, user=self.alice)
+
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW)
+
+        notifications = self._notifications_for(change_request)
+        self.assertIsNone(notifications.get(user=self.alice).read)
+        self.assertIsNone(notifications.get(user=self.bob).read)
+        # Still exactly one notification row per reviewer - resurfaced, not duplicated.
+        self.assertEqual(notifications.filter(user=self.alice).count(), 1)
+        self.assertEqual(notifications.filter(user=self.bob).count(), 1)
+        alice_review.refresh_from_db()
+        self.assertTrue(alice_review.is_stale)
+
+    def test_withdrawing_a_rejection_renotifies_reviewers(self):
+        change_request = ChangeRequest.objects.create(branch=self.branch, title='Notify withdrawal change')
+        change_request.policies.set([self.policy])
+
+        self._notifications_for(change_request).update(read=timezone.now())
+
+        rejection = ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_REJECTED,
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_REJECTED)
+
+        rejection.delete()
+
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW)
+        self.assertIsNone(self._notifications_for(change_request).get(user=self.bob).read)
