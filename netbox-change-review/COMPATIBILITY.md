@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.31  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.30  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.29  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.28  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -398,3 +399,13 @@ original "please review" notification would keep seeing it as read even once it
 represents a fresh need for their attention, since `update_or_create()`'s `defaults`
 only touch the fields passed to it. Still exactly one notification row per reviewer per
 change request - resurfaced, never duplicated. No migration required.
+
+0.1.31 adds quick status-filter buttons above the Change Requests list - All / Needs
+review / Approved / Rejected / Merged, each with a count badge, one click to
+`?status=<value>` (the same field `ChangeRequestFilterSet`/the Filters tab already
+expose - this just surfaces its most common case) and the current one highlighted.
+Implemented as a custom `changerequest_list.html` overriding the generic list
+template's own `extra_controls` block (the documented extension point for this, used
+the same way `changerequest_audit.html` already overrides `title` on the same base
+template) plus a `get_extra_context()` on `ChangeRequestListView` computing all four
+counts from one grouped query. No new routes, no nav changes, no migration required.

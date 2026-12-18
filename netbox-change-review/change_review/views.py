@@ -16,7 +16,7 @@ from utilities.views import register_model_view
 from . import filtersets, forms, tables
 from .avatars import avatar_for
 from .branch_changes import get_branch_changes
-from .choices import ReviewStatusChoices
+from .choices import ChangeRequestStatusChoices, ReviewStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 
@@ -122,6 +122,30 @@ class ChangeRequestListView(generic.ObjectListView):
     filterset = filtersets.ChangeRequestFilterSet
     filterset_form = forms.ChangeRequestFilterForm
     table = tables.ChangeRequestTable
+    template_name = 'change_review/changerequest_list.html'
+
+    def get_extra_context(self, request):
+        # Backs the quick status-filter buttons above the table (one click to
+        # ?status=<value>, same FilterSet the Filters tab itself already uses - this
+        # just surfaces its most common case) - counts come from one grouped query,
+        # not a lookup per button. Built fully here, not in the template: Django
+        # templates can't index a dict by a loop variable without a custom filter.
+        counts = dict(ChangeRequest.objects.values_list('status').annotate(Count('status')))
+        active_status = request.GET.get('status')
+
+        return {
+            'status_buttons': [
+                {
+                    'value': value,
+                    'label': label,
+                    'color': ChangeRequestStatusChoices.colors.get(value),
+                    'count': counts.get(value, 0),
+                    'active': value == active_status,
+                }
+                for value, label in ChangeRequestStatusChoices
+            ],
+            'total_count': sum(counts.values()),
+        }
 
 
 @register_model_view(ChangeRequest)

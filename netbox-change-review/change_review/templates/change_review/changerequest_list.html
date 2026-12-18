@@ -1,0 +1,15 @@
+{% extends 'generic/object_list.html' %}
+{% load i18n %}
+
+{% block extra_controls %}
+  <div class="btn-group" role="group" aria-label="{% trans 'Filter by status' %}">
+    <a href="{{ request.path }}" class="btn btn-sm btn-outline-secondary{% if not request.GET.status %} active{% endif %}">
+      {% trans "All" %} <span class="badge text-bg-secondary">{{ total_count }}</span>
+    </a>
+    {% for button in status_buttons %}
+      <a href="?status={{ button.value }}" class="btn btn-sm btn-outline-{{ button.color }}{% if button.active %} active{% endif %}">
+        {{ button.label }} <span class="badge text-bg-{{ button.color }}">{{ button.count }}</span>
+      </a>
+    {% endfor %}
+  </div>
+{% endblock extra_controls %}
