@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.25  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.24  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.23  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.22  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -325,3 +326,15 @@ the branch actually has a change request attached, and redirects to
 `BranchDeleteWarningView` - a plain-language warning naming that change request by
 title, with its own "Yes, delete both" continuing to the real confirmation. A branch
 with no change request is completely unaffected. No migration required.
+
+0.1.25 adds a small count badge directly onto the "Change Review" nav menu item for
+anyone with open change requests awaiting their review - the same query
+(`ChangeRequest.pending_for_reviewer()`) the "My Pending Reviews" dashboard widget
+already uses, so reviewers don't have to open the dashboard or the menu itself to
+notice there's something to do. `PluginMenuItem` has no notion of a dynamic,
+per-request badge - it's a static registry entry built once at import time, with no
+access to the current user - so this uses the `head()` `PluginTemplateExtension` hook
+instead (the nearest one actually rendered per-request), injecting a small inline
+script that finds the nav button by its own configured `aria-label` and appends the
+count once the page has loaded. Nothing renders at all when the count is zero. No
+migration required.

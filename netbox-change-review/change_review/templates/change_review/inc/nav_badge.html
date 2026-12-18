@@ -1,0 +1,10 @@
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('button[aria-label="Change Review"] .nav-link-title').forEach(function (title) {
+    var badge = document.createElement('span');
+    badge.className = 'badge bg-red ms-1';
+    badge.textContent = '{{ count }}';
+    title.appendChild(badge);
+  });
+});
+</script>

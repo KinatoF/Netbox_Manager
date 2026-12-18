@@ -23,4 +23,37 @@ class BranchChangeRequestPanel(PluginTemplateExtension):
         })
 
 
-template_extensions = [BranchChangeRequestPanel]
+class PendingReviewsNavBadge(PluginTemplateExtension):
+    """
+    Adds a small count badge onto the "Change Review" nav menu item itself whenever
+    the viewing user has open change requests awaiting their review - see
+    models.ChangeRequest.pending_for_reviewer(), the same query the "My Pending
+    Reviews" dashboard widget (dashboard.py) already uses.
+
+    PluginMenuItem has no notion of a dynamic, per-request badge - it's a plain,
+    static registry entry built once at import time (navigation.py), with no access
+    to the current user. head() is the nearest official extension point that *is*
+    rendered per-request (global - `models = None` - since this isn't about any one
+    model's page), so this renders a tiny inline script there instead, which finds
+    the nav button by its aria-label (which mirrors navigation.py's own configured
+    menu label - not an arbitrary guess at NetBox's own markup) and appends the
+    count once the page has loaded. Nothing is rendered at all when the count is
+    zero, so an eligible reviewer with nothing pending sees no change at all.
+    """
+    models = None
+
+    def head(self):
+        request = self.context['request']
+        if not request.user.is_authenticated:
+            return ''
+
+        count = len(ChangeRequest.pending_for_reviewer(request.user))
+        if not count:
+            return ''
+
+        return self.render('change_review/inc/nav_badge.html', extra_context={
+            'count': count,
+        })
+
+
+template_extensions = [BranchChangeRequestPanel, PendingReviewsNavBadge]
