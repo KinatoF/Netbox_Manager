@@ -210,6 +210,20 @@ class ChangeRequest(NetBoxModel):
             if not any(review.reviewer_id == user.pk for review in change_request.current_reviews())
         ]
 
+    def is_pending_for(self, user):
+        """
+        Same test as pending_for_reviewer(), applied to this one change request: is
+        `user` an eligible reviewer who hasn't yet submitted a current review. Backs
+        signals.handle_notification_read() - whether merely viewing a "please review"
+        notification should count as having addressed it, or whether it should stay
+        unread since nothing was actually done yet.
+        """
+        if self.status == ChangeRequestStatusChoices.STATUS_MERGED:
+            return False
+        if not self.policies.filter(enabled=True, rules__reviewer_group__in=user.groups.all()).exists():
+            return False
+        return not any(review.reviewer_id == user.pk for review in self.current_reviews())
+
     def compliance(self):
         """
         Evaluate this change request's current reviews against its assigned policies.

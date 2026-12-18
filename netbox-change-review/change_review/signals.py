@@ -26,15 +26,23 @@ notifies a change request's author whenever it reaches Approved, Rejected, or Me
 (status_events.notify_status_change(), called from ChangeRequest.evaluate() and from
 handle_branch_merged() below) or receives a new review of any kind, including a plain
 comment (status_events.notify_comment(), called from handle_review_changed() below).
+
+Finally, handle_notification_read() below keeps a "please review" notification from
+being silently resolved by NetBox's own generic behavior: clicking through to view the
+object marks any Notification read, same as actually dismissing it - fine for most
+notification kinds, wrong for this one, since viewing a change request isn't the same
+as reviewing it.
 """
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
+from extras.models import Notification
 from netbox.plugins import get_plugin_config
 
 from .choices import ChangeRequestStatusChoices
+from .events import CHANGE_REQUEST_SUBMITTED
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
 
 User = get_user_model()
@@ -169,6 +177,27 @@ def handle_branch_merged(sender, branch, **kwargs):
         from .status_events import notify_status_change
 
         notify_status_change(change_request, ChangeRequestStatusChoices.STATUS_MERGED, user=kwargs.get('user'))
+
+
+@receiver(post_save, sender=Notification)
+def handle_notification_read(instance, created, **kwargs):
+    """
+    Resets a "please review" notification back to unread the instant NetBox's own
+    NotificationReadView marks it read - which happens the moment its recipient merely
+    clicks through to view the change request, not when they've actually reviewed it.
+    Left alone (and still a real, deliberate way to clear it) is the explicit "Dismiss"
+    button: that deletes the Notification outright rather than saving it with `read`
+    set, so it never reaches this handler at all.
+
+    Uses a queryset .update() rather than instance.save(): that bypasses Django's
+    signal dispatch entirely, so this can't re-trigger itself.
+    """
+    if created or instance.read is None or instance.event_type != CHANGE_REQUEST_SUBMITTED:
+        return
+
+    change_request = instance.object
+    if isinstance(change_request, ChangeRequest) and change_request.is_pending_for(instance.user):
+        Notification.objects.filter(pk=instance.pk).update(read=None)
 
 
 try:

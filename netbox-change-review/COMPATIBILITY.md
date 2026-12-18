@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.32  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.31  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.30  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.29  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -409,3 +410,17 @@ template's own `extra_controls` block (the documented extension point for this, 
 the same way `changerequest_audit.html` already overrides `title` on the same base
 template) plus a `get_extra_context()` on `ChangeRequestListView` computing all four
 counts from one grouped query. No new routes, no nav changes, no migration required.
+
+0.1.32 fixes a real gap in the "please review" notification (added in 0.1.9,
+re-triggered on a return to Needs review since 0.1.30): NetBox marks any Notification
+read the instant its recipient merely clicks through to view the related object
+(`NotificationReadView`) - a reasonable default for most notification kinds, but wrong
+for this one, since viewing a change request isn't the same as reviewing it. A
+reviewer who clicked through just to look, without submitting a review, saw the
+notification disappear as if it had been handled. Fixed: as long as the reviewer
+hasn't actually submitted a current review on that change request,
+`signals.handle_notification_read()` resets it back to unread the moment
+`NotificationReadView` marks it read. The explicit "Dismiss" button (which deletes the
+Notification outright rather than marking it read) is unaffected and remains a real,
+deliberate way to clear it. Notifications for other event types (Approved/Rejected/
+Merged/Commented, addressed to the author) are unaffected. No migration required.
