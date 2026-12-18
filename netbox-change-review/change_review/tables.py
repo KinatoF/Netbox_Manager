@@ -4,7 +4,20 @@ from django.utils.translation import gettext_lazy as _
 
 from netbox.tables import NetBoxTable, OrganizationalModelTable, columns
 
+from .choices import ChangeRequestStatusChoices
 from .models import ChangeRequest, ChangeRequestReview, ReviewPolicy, ReviewPolicyRule
+
+# Mirrors the hero icon already shown on a change request's own detail page
+# (views.ChangeRequestView.get_extra_context()'s hero_icon) - kept here as a plain
+# status->icon mapping instead, since the list has to pick an icon straight from the
+# stored, already-computed `status` field for every row at once, rather than
+# recomputing a live ChangeRequest.compliance() per row (one extra query each).
+STATUS_ICONS = {
+    ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW: 'clock-outline',
+    ChangeRequestStatusChoices.STATUS_APPROVED: 'check-circle',
+    ChangeRequestStatusChoices.STATUS_REJECTED: 'close-circle',
+    ChangeRequestStatusChoices.STATUS_MERGED: 'check-decagram',
+}
 
 __all__ = (
     'ChangeRequestAuditTable',
@@ -89,6 +102,14 @@ class ChangeRequestTable(NetBoxTable):
                 _('Awaiting your review'),
             )
         return ''
+
+    def render_status(self, record):
+        icon = STATUS_ICONS.get(record.status, 'help-circle-outline')
+        bg_color = record.get_status_color() or 'secondary'
+        return format_html(
+            '<i class="mdi mdi-{} text-{}"></i> <span class="badge text-bg-{}">{}</span>',
+            icon, bg_color, bg_color, record.get_status_display(),
+        )
 
 
 class ChangeRequestAuditTable(NetBoxTable):

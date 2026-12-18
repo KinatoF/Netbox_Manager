@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.29  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.28  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.27  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.26  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -369,3 +370,11 @@ required.
 instead of white: the badge sits inside the nav's own `<a>`, whose link color
 otherwise wins over a plain Bootstrap `badge`'s default white text. Added `text-white`
 alongside the existing `bg-red`. Template-only change; no migration required.
+
+0.1.29 adds a per-status icon to the Status column on the Change Requests list
+(`ChangeRequestTable.render_status()`), mirroring the icon already shown on a change
+request's own detail page: a clock for Needs review, a check circle for Approved, a
+close circle for Rejected, a check decagram for Merged. Picked from a plain
+`status -> icon` mapping against the already-stored `status` field (no extra query per
+row), colored via the existing `get_status_color()` model method so the icon always
+matches the status badge next to it. No migration required.
