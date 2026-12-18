@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.28  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.27  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.26  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.25  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -363,3 +364,8 @@ requests; the actual count moves onto the "Change Requests" link inside that
 dropdown - the item that specifically represents change requests. Both are found by
 matching navigation.py's own configured label/URL, same as before. No migration
 required.
+
+0.1.28 fixes the count badge added in 0.1.27 rendering in NetBox's own link color
+instead of white: the badge sits inside the nav's own `<a>`, whose link color
+otherwise wins over a plain Bootstrap `badge`'s default white text. Added `text-white`
+alongside the existing `bg-red`. Template-only change; no migration required.

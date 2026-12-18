@@ -11,10 +11,12 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   // "Change Requests" - the item that actually represents change requests - gets the
-  // real count.
+  // real count. text-white is needed here (not just on the dot above, which has no
+  // text to color) because it sits inside the nav's own <a> - whose link color
+  // would otherwise win over badge's default white and leave the number unreadable.
   document.querySelectorAll('.dropdown-menu-column a[href="{{ changerequest_list_url }}"]').forEach(function (link) {
     var badge = document.createElement('span');
-    badge.className = 'badge bg-red ms-1';
+    badge.className = 'badge bg-red text-white ms-1';
     badge.textContent = '{{ count }}';
     link.appendChild(badge);
   });
