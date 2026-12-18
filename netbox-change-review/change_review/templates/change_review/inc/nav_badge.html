@@ -1,10 +1,22 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+  // "Change Review" itself gets a plain dot - the same "something's here" indicator
+  // NetBox's own notification bell uses (inc/notification_bell.html) - not a count,
+  // since this one covers the whole section, not just change requests.
   document.querySelectorAll('button[aria-label="Change Review"] .nav-link-title').forEach(function (title) {
+    var dot = document.createElement('span');
+    dot.className = 'badge bg-red ms-1';
+    dot.setAttribute('aria-hidden', 'true');
+    title.appendChild(dot);
+  });
+
+  // "Change Requests" - the item that actually represents change requests - gets the
+  // real count.
+  document.querySelectorAll('.dropdown-menu-column a[href="{{ changerequest_list_url }}"]').forEach(function (link) {
     var badge = document.createElement('span');
     badge.className = 'badge bg-red ms-1';
     badge.textContent = '{{ count }}';
-    title.appendChild(badge);
+    link.appendChild(badge);
   });
 });
 </script>

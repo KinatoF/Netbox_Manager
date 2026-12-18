@@ -1,3 +1,5 @@
+from django.urls import reverse
+
 from netbox.plugins import PluginTemplateExtension
 
 from .models import ChangeRequest
@@ -34,11 +36,19 @@ class PendingReviewsNavBadge(PluginTemplateExtension):
     static registry entry built once at import time (navigation.py), with no access
     to the current user. head() is the nearest official extension point that *is*
     rendered per-request (global - `models = None` - since this isn't about any one
-    model's page), so this renders a tiny inline script there instead, which finds
-    the nav button by its aria-label (which mirrors navigation.py's own configured
-    menu label - not an arbitrary guess at NetBox's own markup) and appends the
-    count once the page has loaded. Nothing is rendered at all when the count is
-    zero, so an eligible reviewer with nothing pending sees no change at all.
+    model's page), so this renders a tiny inline script there instead. It targets two
+    elements, both found by matching navigation.py's own configured label/URL rather
+    than guessing at NetBox's own nav markup:
+    * the "Change Review" dropdown toggle itself (by its aria-label, which mirrors
+      that menu's configured label) gets a plain dot - the same "something's here"
+      indicator NetBox's own notification bell uses (inc/notification_bell.html),
+      not a count, since this covers the whole section (policies included), not
+      specifically change requests;
+    * the "Change Requests" link inside that dropdown (by its href, which mirrors
+      that item's configured link) - the one that actually represents change
+      requests - gets the real count.
+    Nothing is rendered at all when the count is zero, so an eligible reviewer with
+    nothing pending sees no change at all.
     """
     models = None
 
@@ -53,6 +63,7 @@ class PendingReviewsNavBadge(PluginTemplateExtension):
 
         return self.render('change_review/inc/nav_badge.html', extra_context={
             'count': count,
+            'changerequest_list_url': reverse('plugins:change_review:changerequest_list'),
         })
 
 

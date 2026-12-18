@@ -42,6 +42,7 @@ class PendingReviewsNavBadgeTestCase(TestCase):
 
         self.assertIn("textContent = '1'", html)
         self.assertIn('Change Review', html)
+        self.assertIn('/plugins/change-review/change-requests/', html)
 
     def test_renders_nothing_when_nothing_is_pending(self):
         html = self._extension_for(self.alice).head()

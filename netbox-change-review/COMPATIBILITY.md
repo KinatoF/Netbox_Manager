@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.27  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.26  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.25  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.24  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -354,3 +355,11 @@ underlying queryset somewhere between `configure()` and actual rendering (e.g. a
 `.all()` on an already-evaluated, cached queryset drops that cache), which was found to
 silently lose any attribute set directly on the original instances - a set kept on the
 table itself isn't affected by that. No migration required.
+
+0.1.27 refines 0.1.25's nav badge: the "Change Review" dropdown toggle now gets a
+plain dot (the same "something's here" indicator NetBox's own notification bell
+uses) rather than a count, since that menu covers policies too, not just change
+requests; the actual count moves onto the "Change Requests" link inside that
+dropdown - the item that specifically represents change requests. Both are found by
+matching navigation.py's own configured label/URL, same as before. No migration
+required.
