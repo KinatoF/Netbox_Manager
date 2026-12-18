@@ -1,4 +1,5 @@
 import django_tables2 as tables
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
 from netbox.tables import NetBoxTable, OrganizationalModelTable, columns
@@ -45,12 +46,49 @@ class ChangeRequestTable(NetBoxTable):
     branch = tables.Column(linkify=True)
     status = columns.ChoiceFieldColumn()
     created_by = tables.Column(linkify=True)
+    needs_your_review = tables.Column(
+        accessor=tables.A('pk'),
+        orderable=False,
+        verbose_name='',
+        empty_values=(),
+        attrs={'th': {'aria-label': _('Needs your review')}, 'td': {'class': 'w-1'}},
+    )
     tags = columns.TagColumn(url_name='plugins:change_review:changerequest_list')
 
     class Meta(NetBoxTable.Meta):
         model = ChangeRequest
-        fields = ('pk', 'id', 'title', 'branch', 'status', 'created_by', 'tags', 'created', 'last_updated')
-        default_columns = ('pk', 'title', 'branch', 'status', 'created_by', 'created')
+        fields = (
+            'pk', 'id', 'title', 'branch', 'status', 'created_by', 'needs_your_review', 'tags', 'created',
+            'last_updated',
+        )
+        default_columns = ('pk', 'needs_your_review', 'title', 'branch', 'status', 'created_by', 'created')
+
+    # Populated once per table render in configure() below, from a single
+    # ChangeRequest.pending_for_reviewer() call - not one query per row. A plain
+    # Python set kept on the table instance, rather than an attribute stamped onto
+    # each row's model instance: the queryset backing the table's rows is re-cloned
+    # internally by django-tables2's own pagination/ordering machinery somewhere
+    # between configure() and actual rendering (e.g. a `.all()` on an
+    # already-evaluated-and-cached queryset drops that cache), which silently loses
+    # any attribute set directly on the original instances.
+    _pending_pks = frozenset()
+
+    def configure(self, request):
+        super().configure(request)
+
+        if request.user.is_authenticated:
+            self._pending_pks = frozenset(
+                change_request.pk for change_request in ChangeRequest.pending_for_reviewer(request.user)
+            )
+
+    def render_needs_your_review(self, record):
+        if record.pk in self._pending_pks:
+            return format_html(
+                '<span class="text-warning" data-bs-toggle="tooltip" title="{}">'
+                '<i class="mdi mdi-clock-alert-outline"></i></span>',
+                _('Awaiting your review'),
+            )
+        return ''
 
 
 class ChangeRequestAuditTable(NetBoxTable):

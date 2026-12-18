@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.26  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.25  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.24  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.23  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -338,3 +339,18 @@ instead (the nearest one actually rendered per-request), injecting a small inlin
 script that finds the nav button by its own configured `aria-label` and appends the
 count once the page has loaded. Nothing renders at all when the count is zero. No
 migration required.
+
+0.1.26 adds the same "awaiting your review" signal from 0.1.25's nav badge directly
+onto the Change Requests list: a small clock icon column
+(`ChangeRequestTable.needs_your_review`) on each row the viewing user is an eligible
+reviewer for but hasn't yet reviewed - the same `ChangeRequest.pending_for_reviewer()`
+query, this time per-row rather than as an aggregate count, so it's obvious at a
+glance *which* change requests need you without opening each one or the dashboard
+widget. Computed once per table render (a single `pending_for_reviewer()` call feeding
+a plain Python set on the table instance), not once per row. Implemented as a
+`render_needs_your_review()` method rather than stamping an attribute onto each row's
+model instance: django-tables2's own pagination/ordering machinery re-clones the
+underlying queryset somewhere between `configure()` and actual rendering (e.g. a
+`.all()` on an already-evaluated, cached queryset drops that cache), which was found to
+silently lose any attribute set directly on the original instances - a set kept on the
+table itself isn't affected by that. No migration required.
