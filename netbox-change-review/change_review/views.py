@@ -247,11 +247,21 @@ class ChangeRequestView(generic.ObjectView):
                 and last_job.status in JobStatusChoices.ENQUEUED_STATE_CHOICES
             )
         )
+        # Checks both STATUS_FAILED and STATUS_ERRORED, not just the former: a real
+        # merge conflict - netbox_branching's MergeBranchJob.run() catching an
+        # IntegrityError/ValidationError from Branch.merge() and re-raising it as-is
+        # (see that job's own source) - is caught by JobRunner.handle()'s generic
+        # `except Exception` fallback, which terminates the job as Errored.
+        # JobRunner.handle() only ever terminates a job as Failed when the job's own
+        # run() explicitly raises core.exceptions.JobFailed - something
+        # MergeBranchJob.run() never does - so checking Failed alone silently missed
+        # the one failure mode a merge conflict actually produces, and this banner
+        # never appeared for a real-world merge failure.
         merge_failed = (
             not is_merged
             and last_job is not None
             and last_job.name == 'Merge branch'
-            and last_job.status == JobStatusChoices.STATUS_FAILED
+            and last_job.status in (JobStatusChoices.STATUS_FAILED, JobStatusChoices.STATUS_ERRORED)
         )
 
         change_rows, changes_count = get_branch_changes(instance.branch, is_merged)

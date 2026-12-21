@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.35  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.34  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.33  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.32  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -448,3 +449,14 @@ alone isn't enough, since it only flips to Syncing from *inside* the job's own r
 once a worker picks it up, while the Job row itself (status=pending) already exists
 the moment the enqueueing request returns - checking for a pending/running "Sync
 branch" Job closes that gap. No migration required.
+
+0.1.35 fixes a real bug (IMPORTANT): the change request page's "The last merge
+attempt failed" banner (0.1.17) never actually appeared for a real-world merge
+failure. It checked `last_job.status == STATUS_FAILED`, but a genuine merge conflict -
+netbox_branching's `MergeBranchJob.run()` catching an `IntegrityError`/
+`ValidationError` from `Branch.merge()` and re-raising it as-is - is caught by
+NetBox's `JobRunner.handle()` generic `except Exception` fallback, which terminates
+the job as **Errored**, not Failed (Failed is reserved for a job explicitly raising
+`core.exceptions.JobFailed`, something `MergeBranchJob.run()` never does). The banner
+now checks both statuses, so a real merge conflict is finally shown where this plugin
+already intended it to be. No migration required.

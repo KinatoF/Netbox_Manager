@@ -111,6 +111,29 @@ class MergeProgressTestCase(TestCase):
         self.assertIn('The last merge attempt failed', body)
         self.assertIn(job.get_absolute_url(), body)
 
+    def test_merge_failed_banner_shown_for_an_errored_job_too(self):
+        # A real merge conflict - netbox_branching's MergeBranchJob.run() catching an
+        # IntegrityError/ValidationError and re-raising it as-is - is caught by
+        # JobRunner.handle()'s generic `except Exception` fallback, which terminates
+        # the job as Errored, not Failed (Failed is reserved for a job explicitly
+        # raising core.exceptions.JobFailed, which MergeBranchJob.run() never does).
+        # This is the status a real-world merge failure actually ends up with.
+        job = Job.objects.create(
+            object_type=ContentType.objects.get_for_model(Branch),
+            object_id=self.branch.pk,
+            name='Merge branch',
+            status=JobStatusChoices.STATUS_ERRORED,
+            started=timezone.now(),
+            completed=timezone.now(),
+            user=self.superuser,
+            job_id=uuid.uuid4(),
+        )
+
+        response = self._get()
+        body = response.content.decode()
+        self.assertIn('The last merge attempt failed', body)
+        self.assertIn(job.get_absolute_url(), body)
+
     def test_merge_failed_banner_not_shown_for_other_job_names(self):
         Job.objects.create(
             object_type=ContentType.objects.get_for_model(Branch),
