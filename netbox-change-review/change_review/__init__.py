@@ -8,7 +8,7 @@ class ChangeReviewConfig(PluginConfig):
         'Policy-driven review and approval workflow for branches created with netbox-branching. '
         'Original implementation, not affiliated with or derived from NetBox Labs.'
     )
-    version = '0.1.33'
+    version = '0.1.34'
     author = 'Netbox Manager contributors'
     base_url = 'change-review'
     min_version = '4.7.0'
@@ -40,6 +40,7 @@ class ChangeReviewConfig(PluginConfig):
         'change_review.branch_activation.ActivateCreatedBranchMiddleware',
         'change_review.branch_deletion.AutoDeactivateForBranchDeleteMiddleware',
         'change_review.branch_delete_warning.BranchDeleteWarningMiddleware',
+        'change_review.branch_syncing.RedirectToSyncingMiddleware',
     ]
 
     def ready(self):
@@ -50,6 +51,7 @@ class ChangeReviewConfig(PluginConfig):
         from . import (
             branch_activating,  # noqa: F401
             branch_delete_warning,  # noqa: F401
+            branch_syncing,  # noqa: F401
             dashboard,  # noqa: F401
             signals,  # noqa: F401
         )

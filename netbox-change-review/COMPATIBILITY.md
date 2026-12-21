@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.34  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.33  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.32  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.31  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -432,3 +433,18 @@ column, well out of the way of the page's other actions) and into buttons() - th
 page's own top action row, alongside netbox_branching's Activate/Sync/Merge buttons
 and NetBox's generic Edit/Delete. The info panel itself stays (title + status when one
 exists), just without its own now-redundant button. No migration required.
+
+0.1.34 adds a "Syncing your branch..." interstitial (branch_syncing.py) after
+triggering a branch sync, the same kind of live "it's working" page already shown
+after creating a branch (branch_activating.py, 0.1.21) - rather than redirecting
+straight back to the branch's own page, which gave no indication the sync (a
+background job) was still running until a manual reload.
+`RedirectToSyncingMiddleware` sends the user there right after netbox_branching's own
+BranchSyncView enqueues the job (never touching its view or form - a separate
+package); the interstitial polls (htmx, every second) until the sync is no longer in
+progress, then redirects back. Detects "in progress" the same way
+views.ChangeRequestView's own merge-progress indicator does for merges: branch.status
+alone isn't enough, since it only flips to Syncing from *inside* the job's own run()
+once a worker picks it up, while the Job row itself (status=pending) already exists
+the moment the enqueueing request returns - checking for a pending/running "Sync
+branch" Job closes that gap. No migration required.
