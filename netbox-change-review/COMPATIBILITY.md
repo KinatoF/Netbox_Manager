@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.33  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.32  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.31  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.30  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -424,3 +425,10 @@ hasn't actually submitted a current review on that change request,
 Notification outright rather than marking it read) is unaffected and remains a real,
 deliberate way to clear it. Notifications for other event types (Approved/Rejected/
 Merged/Commented, addressed to the author) are unaffected. No migration required.
+
+0.1.33 moves the "Create/View Change Request" button on a Branch's detail page out of
+the right_page() info panel (which sits below "Event History" in the right-hand
+column, well out of the way of the page's other actions) and into buttons() - the
+page's own top action row, alongside netbox_branching's Activate/Sync/Merge buttons
+and NetBox's generic Edit/Delete. The info panel itself stays (title + status when one
+exists), just without its own now-redundant button. No migration required.

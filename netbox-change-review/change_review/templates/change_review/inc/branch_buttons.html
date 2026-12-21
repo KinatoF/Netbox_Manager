@@ -1,0 +1,9 @@
+{% if change_request %}
+  <a href="{{ change_request.get_absolute_url }}" class="btn btn-primary" role="button">
+    <i class="mdi mdi-eye-outline" aria-hidden="true"></i> View Change Request
+  </a>
+{% else %}
+  <a href="{% url 'plugins:change_review:changerequest_add' %}?branch={{ branch.pk }}" class="btn btn-primary" role="button">
+    <i class="mdi mdi-plus-thick" aria-hidden="true"></i> Create Change Request
+  </a>
+{% endif %}

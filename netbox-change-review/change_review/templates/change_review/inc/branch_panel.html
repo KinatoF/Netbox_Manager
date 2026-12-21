@@ -17,10 +17,7 @@
         </tr>
       </table>
     {% else %}
-      <p class="text-muted">No change request has been created for this branch yet.</p>
-      <a href="{% url 'plugins:change_review:changerequest_add' %}?branch={{ branch.pk }}" class="btn btn-sm btn-primary">
-        <i class="mdi mdi-plus-thick"></i> Create Change Request
-      </a>
+      <p class="text-muted mb-0">No change request has been created for this branch yet.</p>
     {% endif %}
   </div>
 </div>
