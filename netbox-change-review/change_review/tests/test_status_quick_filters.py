@@ -71,7 +71,7 @@ class StatusQuickFiltersTestCase(TestCase):
         self.assertIn('badge text-bg-secondary">4', html)
         self.assertContains(response, 'Needs review')
         self.assertContains(response, 'Approved')
-        self.assertContains(response, 'Rejected')
+        self.assertContains(response, 'Changes requested')
         self.assertContains(response, 'Merged')
 
         self.assertContains(response, 'status-filter-needs-review')

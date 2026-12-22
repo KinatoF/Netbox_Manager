@@ -17,7 +17,7 @@ class ChangeRequestStatusChoices(ChoiceSet):
     CHOICES = [
         (STATUS_NEEDS_REVIEW, 'Needs review', 'yellow'),
         (STATUS_APPROVED, 'Approved', 'green'),
-        (STATUS_REJECTED, 'Rejected', 'red'),
+        (STATUS_REJECTED, 'Changes requested', 'red'),
         (STATUS_MERGED, 'Merged', 'blue'),
     ]
 

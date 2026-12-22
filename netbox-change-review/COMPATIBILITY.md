@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.36  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.35  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.34  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.33  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -460,3 +461,11 @@ the job as **Errored**, not Failed (Failed is reserved for a job explicitly rais
 `core.exceptions.JobFailed`, something `MergeBranchJob.run()` never does). The banner
 now checks both statuses, so a real merge conflict is finally shown where this plugin
 already intended it to be. No migration required.
+
+0.1.36 renames the change request status "Rejected" to "Changes requested"
+(`ChangeRequestStatusChoices`), matching the label a review already uses for the same
+outcome (`ReviewStatusChoices.STATUS_REJECTED` has said "Changes requested" since the
+start) - the two were inconsistent, same underlying decision described two different
+ways depending on which status you were looking at. Only the display label changes;
+the stored value (`'rejected'`) is untouched, so this needs no migration and no data
+change.
