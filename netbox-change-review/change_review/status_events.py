@@ -13,6 +13,16 @@ CHANGE_REQUEST_APPROVED/REJECTED/MERGED/COMMENTED from the ordinary Event Rules 
 UI, no plugin-specific configuration needed. Skipped entirely when no EventRule is
 registered for the relevant event type, so this costs nothing on installs that don't
 use it.
+
+_notify_author() resets `read` back to unread on every call, the same reason
+notifications.notify_reviewers() does: NetBox allows only one Notification per
+(object, recipient), so update_or_create() reuses the same row across every event this
+change request ever raises for its author - a comment, then later an approval, a
+rejection, or a merge. Without resetting `read`, an author who already dismissed an
+earlier notification for this exact change request (e.g. a comment) would never see
+the bell light up again for a materially different, later event (e.g. the approval
+that followed it) - the row would just sit there silently updated but still marked
+read.
 """
 from core.models import ObjectType
 from extras.events import EventContext, process_event_rules
@@ -46,7 +56,7 @@ def _notify_author(change_request, event_type, actor=None, object_repr=None):
             object_type=object_type,
             object_id=change_request.pk,
             user_id=change_request.created_by_id,
-            defaults={'event_type': event_type},
+            defaults={'event_type': event_type, 'read': None},
         )
         if object_repr:
             # Notification.save() always overwrites object_repr with str(self.object)

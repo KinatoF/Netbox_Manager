@@ -135,6 +135,28 @@ class NotifyStatusChangeTestCase(TestCase):
         # recipient of the approval notification - distinct from the author's.
         self.assertTrue(self._notifications_for(change_request, self.alice).exists())
 
+    def test_approval_resurfaces_a_notification_already_read_from_an_earlier_comment(self):
+        # NetBox allows only one Notification per (object, recipient) - the author's
+        # row for this change request is reused across every event it ever raises for
+        # them. If the author already read an earlier comment notification, a later
+        # approval must not silently update that same row while leaving it marked
+        # read - they'd never see the bell light up for the approval at all.
+        change_request = self._make_change_request('status-event-resurface')
+        bob = User.objects.create_user(username='bob-statusevent')
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=bob, status=ReviewStatusChoices.STATUS_COMMENTED,
+            comment='Taking a look, will review properly soon',
+        )
+        self._notifications_for(change_request, self.author).update(read=timezone.now())
+
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+
+        notification = self._notifications_for(change_request, self.author).get()
+        self.assertEqual(notification.event_type, CHANGE_REQUEST_APPROVED)
+        self.assertIsNone(notification.read)
+
     def test_no_matching_event_rule_is_a_no_op(self):
         event_rule = EventRule.objects.create(
             name='Notify on change request rejection only',

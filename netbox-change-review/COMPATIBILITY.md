@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.38  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.37  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.36  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.35  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -485,3 +486,16 @@ already-Rejected one could lose its rejection) just from someone adding a remark
 replace an existing one; a comment can never supersede a reviewer's standing vote,
 though a genuine change of mind (a new decision after an earlier one, with or without
 comments in between) still works exactly as before. No migration required.
+
+0.1.38 fixes a real bug: the author's "Approved"/"Changes requested"/"Merged"
+notification could silently fail to resurface as unread. NetBox allows only one
+Notification per (object, recipient) - the author's single row for a change request
+is reused by `update_or_create()` across every event it ever raises for them (a
+comment, then later an approval, a rejection, or a merge). `_notify_author()` only
+ever updated `event_type` on that row, never `read`, so an author who had already
+dismissed an earlier notification for the same change request (most commonly a
+comment, which also goes through this same path) would never see the bell light up
+again for a materially different, later event - the row just sat there silently
+updated but still marked read. Now resets `read` back to unread on every call, the
+same fix 0.1.30/0.1.32 already applied to the reviewer-facing "please review"
+notification. No migration required.
