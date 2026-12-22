@@ -177,8 +177,17 @@ class ChangeRequest(NetBoxModel):
 
     def current_reviews(self):
         """
-        Return the most recent review submitted by each reviewer, excluding any review
-        rendered stale by a subsequent sync of the branch.
+        Return each reviewer's current standing - their most recent Approved or
+        Changes-requested review, if any, falling back to a plain comment only if
+        they've never actually voted - excluding any review rendered stale by a
+        subsequent sync of the branch.
+
+        A later comment never supersedes an earlier vote from the same reviewer here:
+        every review carries a free-text comment regardless of its own status (see
+        ChangeRequestReview.comment), so leaving a follow-up comment is a routine,
+        expected thing to do after approving or requesting changes - it must not
+        silently withdraw that vote from compliance()'s view, which a plain "most
+        recent review wins" rule would do by conflating a comment with a decision.
         """
         baseline = self.review_baseline()
         queryset = self.reviews.select_related('reviewer').order_by('created')
@@ -187,6 +196,13 @@ class ChangeRequest(NetBoxModel):
 
         current_by_reviewer = {}
         for review in queryset:
+            existing = current_by_reviewer.get(review.reviewer_id)
+            if (
+                existing is not None
+                and existing.status != ReviewStatusChoices.STATUS_COMMENTED
+                and review.status == ReviewStatusChoices.STATUS_COMMENTED
+            ):
+                continue
             current_by_reviewer[review.reviewer_id] = review
         return list(current_by_reviewer.values())
 

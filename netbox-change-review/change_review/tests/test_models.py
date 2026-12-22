@@ -149,6 +149,62 @@ class ChangeRequestEvaluationTestCase(TestCase):
         change_request.refresh_from_db()
         self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_REJECTED)
 
+    def test_a_later_comment_does_not_withdraw_an_earlier_approval(self):
+        change_request = self._make_change_request()
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
+
+        # Alice leaves a follow-up comment - this must not silently withdraw her
+        # earlier approval from compliance()'s point of view.
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_COMMENTED,
+            comment='Looks good, thanks!',
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
+
+    def test_a_later_comment_does_not_withdraw_an_earlier_rejection(self):
+        change_request = self._make_change_request()
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_REJECTED,
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_REJECTED)
+
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_COMMENTED,
+            comment='Just following up.',
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_REJECTED)
+
+    def test_a_new_decision_still_overrides_an_earlier_comment(self):
+        change_request = self._make_change_request()
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_COMMENTED,
+            comment='Taking a look.',
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_NEEDS_REVIEW)
+
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.alice, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        ChangeRequestReview.objects.create(
+            change_request=change_request, reviewer=self.bob, status=ReviewStatusChoices.STATUS_APPROVED,
+        )
+        change_request.refresh_from_db()
+        self.assertEqual(change_request.status, ChangeRequestStatusChoices.STATUS_APPROVED)
+
 
 class MergeGateTestCase(TestCase):
 

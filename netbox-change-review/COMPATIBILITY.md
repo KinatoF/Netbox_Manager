@@ -2,6 +2,7 @@
 
 | Release | Minimum NetBox Version | Maximum NetBox Version | Requires netbox-branching |
 |---------|-------------------------|-------------------------|----------------------------|
+| 0.1.37  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.36  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.35  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
 | 0.1.34  | 4.7.0                   | 4.7.x                   | 1.2.0 - 1.2.x               |
@@ -469,3 +470,18 @@ start) - the two were inconsistent, same underlying decision described two diffe
 ways depending on which status you were looking at. Only the display label changes;
 the stored value (`'rejected'`) is untouched, so this needs no migration and no data
 change.
+
+0.1.37 fixes a real bug: leaving a follow-up comment on a change request could
+silently flip its status. `ChangeRequest.current_reviews()` picked "the most recent
+review per reviewer" with no regard for *what kind* of review that was - every review
+carries a free-text comment regardless of its own status (approving, requesting
+changes, or a plain comment), so leaving a comment after already approving or
+requesting changes is routine, not a change of mind. A later comment-only review
+would nonetheless silently become that reviewer's "current" entry in
+`current_reviews()`, dropping their actual vote from `compliance()`'s view entirely -
+an Approved request with a now-missing approval could revert to Needs review (or an
+already-Rejected one could lose its rejection) just from someone adding a remark.
+`current_reviews()` now only lets a *new decision* (Approved or Changes requested)
+replace an existing one; a comment can never supersede a reviewer's standing vote,
+though a genuine change of mind (a new decision after an earlier one, with or without
+comments in between) still works exactly as before. No migration required.
